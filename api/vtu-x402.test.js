@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAgentVerificationMiddleware } from "./agent-verification-middleware.js";
-import { createIdentityService } from "./concordium-identity-service.js";
-import { createInMemoryStore } from "./identity-store.js";
+import { createAgentVerificationMiddleware } from "./_lib/agent-verification-middleware.js";
+import { createIdentityService } from "./_lib/concordium-identity-service.js";
+import { createInMemoryStore } from "./_lib/identity-store.js";
 import { createVtuPurchaseService } from "./vtu-purchase.js";
 
 const OWNER_ACCOUNT = "4TB1nn7E2xQ5TiuyXYsFKdTpXjHhWsxhphjW5YR2Lzt77AARZS";

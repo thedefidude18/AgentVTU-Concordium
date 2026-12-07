@@ -3,7 +3,7 @@ import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { HttpError } from "./_shared.js";
-import { createAgentRegistryMcpServer } from "./agent-registry-mcp.js";
+import { createAgentRegistryMcpServer } from "./_lib/agent-registry-mcp.js";
 
 async function withClient(server, run) {
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();

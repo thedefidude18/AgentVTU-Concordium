@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { HttpError } from "./_shared.js";
+import { HttpError } from "../_shared.js";
 
 const VTPASS_SERVICE_MAP = {
   airtime: {

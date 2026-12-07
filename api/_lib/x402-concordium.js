@@ -1,5 +1,5 @@
 import { ConcordiumGRPCWebClient, TransactionHash } from "@concordium/web-sdk";
-import { HttpError } from "./_shared.js";
+import { HttpError } from "../_shared.js";
 
 export const CONCORDIUM_TESTNET_NETWORK = "ccd:4221332d34e1694168c2a0c0b3fd0f27";
 export const DEFAULT_TREASURY_ACCOUNT = "4TB1nn7E2xQ5TiuyXYsFKdTpXjHhWsxhphjW5YR2Lzt77AARZS";

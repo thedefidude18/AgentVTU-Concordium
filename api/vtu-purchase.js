@@ -1,15 +1,15 @@
 import crypto from "node:crypto";
 import { HttpError, json, queryValue, readJsonBody, sendHttpError } from "./_shared.js";
-import { createAgentVerificationMiddleware } from "./agent-verification-middleware.js";
-import { getIdentityStore } from "./identity-store.js";
-import { fulfillWithVtpass } from "./vtpass-client.js";
+import { createAgentVerificationMiddleware } from "./_lib/agent-verification-middleware.js";
+import { getIdentityStore } from "./_lib/identity-store.js";
+import { fulfillWithVtpass } from "./_lib/vtpass-client.js";
 import {
   buildPaymentRequiredChallenge,
   buildPaymentResponseHeader,
   ngnToMicroCcd,
   parsePaymentSignatureHeader,
   verifyAndSettleConcordiumPayment,
-} from "./x402-concordium.js";
+} from "./_lib/x402-concordium.js";
 
 const SERVICE_CAPABILITY_MAP = {
   airtime: "airtime_recharge",

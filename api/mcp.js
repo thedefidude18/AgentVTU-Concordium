@@ -1,6 +1,6 @@
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { json } from "./_shared.js";
-import { createAgentRegistryMcpServer } from "./agent-registry-mcp.js";
+import { createAgentRegistryMcpServer } from "./_lib/agent-registry-mcp.js";
 
 const MCP_CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",

@@ -7,8 +7,8 @@ import {
   VerifiablePresentation,
   verifyPresentation,
 } from "@concordium/web-sdk";
-import { HttpError } from "./_shared.js";
-import { CONCORDIUM_ADDRESS_PATTERN, lookupTestnetConcordiumBadge } from "./concordium-badge.js";
+import { HttpError } from "../_shared.js";
+import { CONCORDIUM_ADDRESS_PATTERN, lookupTestnetConcordiumBadge } from "../concordium-badge.js";
 import { getIdentityStore } from "./identity-store.js";
 
 export const IDENTITY_STATES = Object.freeze({

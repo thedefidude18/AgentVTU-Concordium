@@ -1,6 +1,6 @@
 import { HttpError, json, queryValue, readJsonBody, sendHttpError } from "./_shared.js";
-import { createIdentityService } from "./concordium-identity-service.js";
-import { getIdentityStore } from "./identity-store.js";
+import { createIdentityService } from "./_lib/concordium-identity-service.js";
+import { getIdentityStore } from "./_lib/identity-store.js";
 
 const CANONICAL_PLATFORM_AGENT = Object.freeze({
   id: "agent_1956_canonical",

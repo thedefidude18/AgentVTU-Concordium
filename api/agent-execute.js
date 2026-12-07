@@ -1,6 +1,6 @@
 import { HttpError, json, readJsonBody, sendHttpError } from "./_shared.js";
-import { createAgentVerificationMiddleware } from "./agent-verification-middleware.js";
-import { PROTECTED_CAPABILITIES } from "./concordium-identity-service.js";
+import { createAgentVerificationMiddleware } from "./_lib/agent-verification-middleware.js";
+import { PROTECTED_CAPABILITIES } from "./_lib/concordium-identity-service.js";
 
 export default async function handler(req, res) {
   const enforceAgentVerification = createAgentVerificationMiddleware();

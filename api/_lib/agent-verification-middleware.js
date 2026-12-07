@@ -1,5 +1,5 @@
-import { HttpError } from "./_shared.js";
-import { lookupTestnetConcordiumBadge } from "./concordium-badge.js";
+import { HttpError } from "../_shared.js";
+import { lookupTestnetConcordiumBadge } from "../concordium-badge.js";
 import { AGENT_STATES, IDENTITY_STATES } from "./concordium-identity-service.js";
 import { getIdentityStore } from "./identity-store.js";
 

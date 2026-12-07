@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createAgentVerificationMiddleware } from "./agent-verification-middleware.js";
+import { createAgentVerificationMiddleware } from "./_lib/agent-verification-middleware.js";
 import {
   AGENT_STATES,
   IDENTITY_STATES,
   createIdentityService,
-} from "./concordium-identity-service.js";
-import { createInMemoryStore } from "./identity-store.js";
+} from "./_lib/concordium-identity-service.js";
+import { createInMemoryStore } from "./_lib/identity-store.js";
 
 const OWNER_ACCOUNT = "4TB1nn7E2xQ5TiuyXYsFKdTpXjHhWsxhphjW5YR2Lzt77AARZS";
 const OTHER_ACCOUNT = "3f2E5t8mP2kL9vN4xR7wQ1yB6cH8jD3sF5gA2nM9pK4vT7xZ1";

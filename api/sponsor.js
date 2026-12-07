@@ -7,7 +7,7 @@ import {
   parseWallet,
 } from "@concordium/web-sdk";
 import { HttpError, json, readJsonBody, sendHttpError } from "./_shared.js";
-import { createAgentVerificationMiddleware } from "./agent-verification-middleware.js";
+import { createAgentVerificationMiddleware } from "./_lib/agent-verification-middleware.js";
 
 const TESTNET_GRPC_URL = "https://grpc.testnet.concordium.com";
 const TESTNET_GRPC_PORT = 20000;

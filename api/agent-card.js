@@ -1,6 +1,6 @@
 import { HttpError, json, queryValue, sendHttpError } from "./_shared.js";
-import { buildAgentCard } from "./concordium-identity-service.js";
-import { getIdentityStore } from "./identity-store.js";
+import { buildAgentCard } from "./_lib/concordium-identity-service.js";
+import { getIdentityStore } from "./_lib/identity-store.js";
 
 export default async function handler(req, res) {
   const store = getIdentityStore();

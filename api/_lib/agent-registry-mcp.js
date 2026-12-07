@@ -1,10 +1,10 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { HttpError } from "./_shared.js";
+import { HttpError } from "../_shared.js";
 import {
   CONCORDIUM_ADDRESS_PATTERN,
   lookupTestnetConcordiumBadge,
-} from "./concordium-badge.js";
+} from "../concordium-badge.js";
 
 function registerVerificationTool(server, {
   name,

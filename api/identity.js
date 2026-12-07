@@ -1,5 +1,5 @@
 import { HttpError, json, queryValue, readJsonBody, sendHttpError } from "./_shared.js";
-import { createIdentityService } from "./concordium-identity-service.js";
+import { createIdentityService } from "./_lib/concordium-identity-service.js";
 
 export default async function handler(req, res) {
   const service = createIdentityService();
