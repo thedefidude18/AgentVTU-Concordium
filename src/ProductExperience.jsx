@@ -10,7 +10,6 @@ const WALLET_SETUP_URL = "https://docs.concordium.com/en/mainnet/docs/browser-wa
 const navigation = [
   { id: "overview", label: "Overview", icon: "grid" },
   { id: "recharge", label: "Recharge", icon: "phone" },
-  { id: "services", label: "Services", icon: "layers" },
   { id: "agents", label: "Agents", icon: "award" },
   { id: "create-agent", label: "Create Agent", icon: "plus" },
   { id: "registry", label: "Agent Registry", icon: "shield" },
@@ -180,10 +179,10 @@ function Dashboard({ wallet, onConnect, navigate, openService }) {
       <section className="product-section">
         <div className="product-section-heading">
           <div><span className="product-eyebrow">QUICK ACTIONS</span><h2>What would you like to do?</h2></div>
-          <button type="button" className="product-text-button" onClick={() => navigate("services")}>All services <Icon name="arrow" size={15} /></button>
+          <button type="button" className="product-text-button" onClick={() => navigate("recharge")}>All services <Icon name="arrow" size={15} /></button>
         </div>
         <div className="product-quick-grid">
-          {["airtime", "data", "electricity", "cable"].map((id) => {
+          {["airtime", "data", "electricity", "giftcard"].map((id) => {
             const service = serviceOptions[id];
             return (
               <button type="button" className="product-quick-card" key={id} onClick={() => openService(id)}>
@@ -215,14 +214,24 @@ function Dashboard({ wallet, onConnect, navigate, openService }) {
             <img src={concordiumBadge} alt="" />
           </div>
           <div className="product-integration-row">
-            <span className="product-integration-mark"><Icon name="shield" size={16} /></span>
-            <span><strong>Agent Registry</strong><small>Testnet badge verification available</small></span>
-            <button type="button" aria-label="Open Agent Registry" onClick={() => navigate("registry")}><Icon name="arrow" size={16} /></button>
-          </div>
-          <div className="product-integration-row pending">
             <span className="product-integration-mark"><Icon name="user" size={16} /></span>
-            <span><strong>Concordium ID</strong><small>Identity proof flow is not connected yet</small></span>
-            <span className="product-pending-tag">IN PROGRESS</span>
+            <span><strong>Concordium ID</strong><small>Verify & Access (18+ ZK proof) live</small></span>
+            <button type="button" aria-label="Open Concordium ID" onClick={() => navigate("profile")}><Icon name="arrow" size={16} /></button>
+          </div>
+          <div className="product-integration-row">
+            <span className="product-integration-mark"><Icon name="plus" size={16} /></span>
+            <span><strong>Create & Register Agents</strong><small>Onboard accountable A2A agents</small></span>
+            <button type="button" aria-label="Create Agent" onClick={() => navigate("create-agent")}><Icon name="arrow" size={16} /></button>
+          </div>
+          <div className="product-integration-row">
+            <span className="product-integration-mark"><Icon name="award" size={16} /></span>
+            <span><strong>Agents & Leaderboard</strong><small>Platform directory & rankings</small></span>
+            <button type="button" aria-label="Open Agents Leaderboard" onClick={() => navigate("agents")}><Icon name="arrow" size={16} /></button>
+          </div>
+          <div className="product-integration-row">
+            <span className="product-integration-mark"><Icon name="shield" size={16} /></span>
+            <span><strong>Agent Registry</strong><small>Testnet badge & MCP verification</small></span>
+            <button type="button" aria-label="Open Agent Registry" onClick={() => navigate("registry")}><Icon name="arrow" size={16} /></button>
           </div>
         </article>
       </section>
@@ -241,7 +250,6 @@ function RechargeConsole({ serviceId, setServiceId, provider, setProvider, recip
         eyebrow="AGENTVTU SERVICES"
         title="Recharge and bill payments"
         description="Choose a service and enter the details. Checkout will be enabled once Concordium testnet payments are connected."
-        action={<span className="product-paused-pill"><span /> Checkout paused</span>}
       />
 
       <div className="product-service-tabs" role="group" aria-label="Select service">
@@ -518,7 +526,6 @@ export default function ProductExperience() {
           )}
           {activePage === "overview" && <Dashboard wallet={wallet} onConnect={connectWallet} navigate={navigate} openService={openService} />}
           {activePage === "recharge" && <RechargeConsole serviceId={serviceId} setServiceId={setServiceId} provider={provider} setProvider={setProvider} recipient={recipient} setRecipient={setRecipient} amount={amount} setAmount={setAmount} />}
-          {activePage === "services" && <ServiceCatalog openService={openService} />}
           {activePage === "agents" && (
             <>
               <PageHeading eyebrow="CONCORDIUM TESTNET" title="Agents & Leaderboard" description="All accountable agents on the platform, ranked by verification status and authorized operations." />

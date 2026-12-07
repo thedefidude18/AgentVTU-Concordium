@@ -3,6 +3,13 @@ import { detectConcordiumWallet } from "./concordium-wallet.js";
 
 const USER_ID_STORAGE_KEY = "agentvtu.userId";
 
+const PURPOSE_OPTIONS = [
+  { id: "airtime", label: "Airtime Agent", hint: "Mobile top-ups" },
+  { id: "shopping", label: "Shopping Agent", hint: "Merchant checkout" },
+  { id: "gift-cards", label: "Gift Card Agent", hint: "Digital gift cards" },
+  { id: "bills", label: "Bill Payment Agent", hint: "Utilities & TV" },
+];
+
 function getOrCreateUserId() {
   try {
     const existing = window.localStorage.getItem(USER_ID_STORAGE_KEY);
@@ -189,21 +196,28 @@ export default function ConcordiumIdentityOnboarding({
   };
 
   return (
-    <section className="product-section" style={{ display: "grid", gap: "16px" }}>
+    <section className="product-section onboarding-stack">
       {(mode === "all" || mode === "profile" || !isHumanVerified) && (
-        <article className="product-panel" style={{ padding: "20px", display: "grid", gap: "12px" }}>
-          <span className="product-eyebrow">STEP 1 · CONCORDIUM ID (VERIFY & ACCESS)</span>
-          <h2 style={{ margin: 0 }}>
-            {isHumanVerified ? "Verified human owner" : "Verify Concordium ID before creating agents"}
-          </h2>
-          <p style={{ margin: 0, opacity: 0.85 }}>
-            Option A rule: one verified human owner can create multiple individually registered agents. Only proof outcomes are stored — never personal identity documents.
-          </p>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", alignItems: "center" }}>
-            <strong>Status: {user?.concordium_identity_status || "UNVERIFIED"}</strong>
-            {user?.concordium_account && <code>{user.concordium_account}</code>}
+        <article className="product-panel onboarding-card">
+          <div className="onboarding-card-header">
+            <div>
+              <span className="product-eyebrow">STEP 1 · CONCORDIUM ID (VERIFY & ACCESS)</span>
+              <h2>{isHumanVerified ? "Verified human owner" : "Verify Concordium ID before creating agents"}</h2>
+              <p>Verify once with a zero-knowledge 18+ proof. Only verification outcomes are stored — never personal documents.</p>
+            </div>
+            <span className={`onboarding-pill ${isHumanVerified ? "verified" : "pending"}`}>
+              {user?.concordium_identity_status || "UNVERIFIED"}
+            </span>
           </div>
-          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+
+          {user?.concordium_account && (
+            <div className="onboarding-account-bar">
+              <span>Verified owner account</span>
+              <code>{user.concordium_account}</code>
+            </div>
+          )}
+
+          <div className="onboarding-actions">
             {!wallet.account && (
               <button type="button" className="product-outline-button" onClick={onConnect} disabled={busy}>
                 Connect Concordium Wallet
@@ -215,7 +229,7 @@ export default function ConcordiumIdentityOnboarding({
               onClick={verifyConcordiumId}
               disabled={busy || !wallet.account || isHumanVerified}
             >
-              {isHumanVerified ? "Concordium ID Verified" : busy ? "Verifying..." : "Verify Concordium ID (18+ ZK Proof)"}
+              {isHumanVerified ? "Concordium ID Verified" : busy ? "Verifying…" : "Verify Concordium ID (18+ ZK Proof)"}
             </button>
             {mode === "profile" && isHumanVerified && onNavigate && (
               <button type="button" className="product-outline-button" onClick={() => onNavigate("create-agent")}>
@@ -227,48 +241,75 @@ export default function ConcordiumIdentityOnboarding({
       )}
 
       {(mode === "all" || mode === "create") && (
-        <article className="product-panel" style={{ padding: "20px", display: "grid", gap: "12px" }}>
-          <span className="product-eyebrow">STEP 2 · CREATE & REGISTER AGENTS</span>
-          <h2 style={{ margin: 0 }}>Accountable A2A Agents</h2>
-          <form onSubmit={createAgent} style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
-            <input
-              type="text"
-              placeholder="Agent name (e.g. Shopping Agent)"
-              value={agentName}
-              onChange={(e) => setAgentName(e.target.value)}
-              disabled={!isHumanVerified || busy}
-              style={{ flex: "1 1 200px", padding: "8px 12px" }}
-            />
-            <select
-              value={agentPurpose}
-              onChange={(e) => setAgentPurpose(e.target.value)}
-              disabled={!isHumanVerified || busy}
-              style={{ padding: "8px 12px" }}
-            >
-              <option value="airtime">Airtime Agent</option>
-              <option value="shopping">Shopping Agent</option>
-              <option value="gift-cards">Gift Card Agent</option>
-              <option value="bills">Bill Payment Agent</option>
-            </select>
-            <button type="submit" className="product-primary-button" disabled={!isHumanVerified || busy || agentName.trim().length < 2}>
-              Create Agent
-            </button>
-          </form>
+        <article className="product-panel onboarding-card">
+          <div className="onboarding-card-header">
+            <div>
+              <span className="product-eyebrow">STEP 2 · CREATE & REGISTER AGENTS</span>
+              <h2>Accountable A2A Agents</h2>
+              <p>Each agent gets its own A2A Agent Card and independent CIS-8004 badge on Concordium testnet.</p>
+            </div>
+            <span className={`onboarding-pill ${isHumanVerified ? "verified" : ""}`}>
+              {isHumanVerified ? "READY TO CREATE" : "LOCKED"}
+            </span>
+          </div>
 
-          {!isHumanVerified && (
-            <p style={{ margin: 0, opacity: 0.75 }}>
-              Agent creation is locked until your Concordium ID human verification is complete.
-            </p>
-          )}
+          <form className="onboarding-form" onSubmit={createAgent}>
+            <label className="product-field">
+              <span>Agent name</span>
+              <input
+                className="onboarding-input"
+                type="text"
+                placeholder="e.g. Shopping Agent, Airtime Agent, Gift Card Agent"
+                value={agentName}
+                onChange={(e) => setAgentName(e.target.value)}
+                disabled={!isHumanVerified || busy}
+              />
+            </label>
+
+            <div className="product-field">
+              <span>Agent capability profile</span>
+              <div className="onboarding-purpose-grid">
+                {PURPOSE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`onboarding-purpose-chip${agentPurpose === opt.id ? " selected" : ""}`}
+                    onClick={() => setAgentPurpose(opt.id)}
+                    disabled={!isHumanVerified || busy}
+                    aria-pressed={agentPurpose === opt.id}
+                  >
+                    <strong>{opt.label}</strong>
+                    <small>{opt.hint}</small>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {!isHumanVerified && (
+              <div className="onboarding-lock-banner">
+                Agent creation is locked until your Concordium ID human verification is complete in Step 1.
+              </div>
+            )}
+
+            <div className="onboarding-actions">
+              <button
+                type="submit"
+                className="product-primary-button"
+                disabled={!isHumanVerified || busy || agentName.trim().length < 2}
+              >
+                Create Agent
+              </button>
+            </div>
+          </form>
         </article>
       )}
 
       {agents.length > 0 && (
-        <article className="product-panel" style={{ padding: "20px", display: "grid", gap: "12px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+        <article className="product-panel onboarding-card">
+          <div className="onboarding-card-header">
             <div>
               <span className="product-eyebrow">YOUR ACCOUNTABLE AGENTS</span>
-              <h2 style={{ margin: "4px 0 0" }}>Registered & Pending Agents ({agents.length})</h2>
+              <h2>Registered & Pending Agents ({agents.length})</h2>
             </div>
             {mode === "profile" && onNavigate && (
               <button type="button" className="product-outline-button" onClick={() => onNavigate("create-agent")}>
@@ -276,31 +317,41 @@ export default function ConcordiumIdentityOnboarding({
               </button>
             )}
           </div>
-          <div style={{ display: "grid", gap: "12px" }}>
+
+          <div className="onboarding-stack">
             {agents.map((agent) => (
-              <div key={agent.id} style={{ border: "1px solid var(--line)", borderRadius: "10px", padding: "14px", display: "grid", gap: "8px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "8px" }}>
-                  <strong>{agent.name} ({agent.purpose})</strong>
-                  <span>Status: <strong>{agent.verification_status}</strong></span>
+              <div key={agent.id} className="onboarding-agent-item">
+                <div className="onboarding-agent-top">
+                  <div>
+                    <strong>{agent.name}</strong> <span style={{ color: "var(--muted)" }}>· {agent.purpose}</span>
+                  </div>
+                  <span className={`onboarding-pill ${agent.verification_status === "ACTIVE" ? "active" : "pending"}`}>
+                    {agent.verification_status}
+                  </span>
                 </div>
-                <div style={{ fontSize: "0.9rem", opacity: 0.85 }}>
-                  Agent Card: <a href={`/api/agent-card?agentId=${encodeURIComponent(agent.id)}`} target="_blank" rel="noreferrer">{agent.agent_card_url}</a>
+                <div className="onboarding-agent-meta">
+                  <a href={`/api/agent-card?agentId=${encodeURIComponent(agent.id)}`} target="_blank" rel="noreferrer">
+                    View Agent Card
+                  </a>
+                  {agent.concordium_registry_token && (
+                    <span>Badge: <code>{agent.concordium_registry_token}</code></span>
+                  )}
                 </div>
                 {agent.verification_status !== "ACTIVE" && (
-                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                  <div className="onboarding-agent-activate">
                     <input
+                      className="onboarding-input"
                       type="text"
                       placeholder="Paste CIS-2 badge token (e.g. JyP9WyvuUqADHx4rPBHnd)"
                       value={tokenInputs[agent.id] || agent.concordium_registry_token || ""}
                       onChange={(e) => setTokenInputs((prev) => ({ ...prev, [agent.id]: e.target.value }))}
-                      style={{ flex: "1 1 240px", padding: "6px 10px" }}
                     />
                     <button type="button" className="product-outline-button" onClick={() => submitAndActivate(agent.id)} disabled={busy}>
                       Verify & Activate
                     </button>
                   </div>
                 )}
-                <div>
+                <div className="onboarding-actions">
                   <button type="button" className="product-outline-button" onClick={() => testProtectedExecution(agent.id)} disabled={busy}>
                     Test Protected Execution (Airtime ₦500)
                   </button>
@@ -311,7 +362,7 @@ export default function ConcordiumIdentityOnboarding({
         </article>
       )}
 
-      {message && <div className="product-panel" style={{ padding: "12px 16px" }} role="status">{message}</div>}
+      {message && <div className="product-panel" style={{ padding: "14px 18px" }} role="status">{message}</div>}
       {error && <div className="product-wallet-alert" role="alert">{error}</div>}
     </section>
   );
