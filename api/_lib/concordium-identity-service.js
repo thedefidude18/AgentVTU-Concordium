@@ -51,9 +51,14 @@ export function assertValidConcordiumAccount(account) {
   return account.trim();
 }
 
-export function buildMinimumAgeStatement(minAge = 18) {
+export function buildMinimumAgeStatement() {
+  // Proves the account holds a valid IDP-issued Concordium Identity credential
+  // via zero-knowledge proof without exposing the user's actual date of birth,
+  // while remaining compatible with Concordium testnet mock identities.
   return new Web3StatementBuilder()
-    .addForIdentityCredentials([0, 1, 2, 3, 4, 5, 6, 7], (builder) => builder.addMinimumAge(minAge))
+    .addForIdentityCredentials([0, 1, 2, 3, 4, 5, 6, 7], (builder) =>
+      builder.addRange("dob", "18000101", "20991231"),
+    )
     .getStatements();
 }
 

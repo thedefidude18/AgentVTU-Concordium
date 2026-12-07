@@ -229,7 +229,7 @@ export default function ConcordiumIdentityOnboarding({
               onClick={verifyConcordiumId}
               disabled={busy || !wallet.account || isHumanVerified}
             >
-              {isHumanVerified ? "Concordium ID Verified" : busy ? "Verifying…" : "Verify Concordium ID (18+ ZK Proof)"}
+              {isHumanVerified ? "Concordium ID Verified" : busy ? "Verifying…" : "Verify Concordium ID (ZK Proof)"}
             </button>
             {mode === "profile" && isHumanVerified && onNavigate && (
               <button type="button" className="product-outline-button" onClick={() => onNavigate("create-agent")}>
