@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { Pool } from "pg";
 
 const SCHEMA_SQL = `
-CREATE TABLE IF NOT EXISTS users (
+CREATE TABLE IF NOT EXISTS concordium_users (
   id TEXT PRIMARY KEY,
   concordium_identity_status TEXT NOT NULL DEFAULT 'UNVERIFIED',
   concordium_account TEXT UNIQUE,
@@ -11,18 +11,18 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE TABLE IF NOT EXISTS identity_challenges (
+CREATE TABLE IF NOT EXISTS concordium_identity_challenges (
   challenge TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES concordium_users(id) ON DELETE CASCADE,
   concordium_account TEXT NOT NULL,
   statement_json JSONB NOT NULL,
   expires_at TIMESTAMPTZ NOT NULL,
   consumed_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE TABLE IF NOT EXISTS agents (
+CREATE TABLE IF NOT EXISTS concordium_agents (
   id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES concordium_users(id) ON DELETE CASCADE,
   name TEXT NOT NULL,
   purpose TEXT NOT NULL DEFAULT 'general',
   concordium_registry_token TEXT UNIQUE,
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS agents (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE TABLE IF NOT EXISTS agent_verification_events (
+CREATE TABLE IF NOT EXISTS concordium_verification_events (
   id TEXT PRIMARY KEY,
   agent_id TEXT,
   user_id TEXT NOT NULL,
@@ -43,12 +43,10 @@ CREATE TABLE IF NOT EXISTS agent_verification_events (
   verification_result JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-ALTER TABLE agent_verification_events DROP CONSTRAINT IF EXISTS agent_verification_events_agent_id_fkey;
-ALTER TABLE agent_verification_events DROP CONSTRAINT IF EXISTS agent_verification_events_user_id_fkey;
-CREATE TABLE IF NOT EXISTS vtu_orders (
+CREATE TABLE IF NOT EXISTS concordium_vtu_orders (
   id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES concordium_users(id) ON DELETE CASCADE,
+  agent_id TEXT NOT NULL REFERENCES concordium_agents(id) ON DELETE CASCADE,
   service_id TEXT NOT NULL,
   provider TEXT NOT NULL,
   recipient TEXT NOT NULL,
@@ -237,24 +235,24 @@ function createPgStore(connectionString) {
     ensureSchema,
     async getUserById(id) {
       await ensureSchema();
-      const { rows } = await pool.query("SELECT * FROM users WHERE id = $1", [id]);
+      const { rows } = await pool.query("SELECT * FROM concordium_users WHERE id = $1", [id]);
       return rows[0] || null;
     },
     async getUserByAccount(account) {
       await ensureSchema();
-      const { rows } = await pool.query("SELECT * FROM users WHERE concordium_account = $1", [account]);
+      const { rows } = await pool.query("SELECT * FROM concordium_users WHERE concordium_account = $1", [account]);
       return rows[0] || null;
     },
     async upsertUser(user) {
       await ensureSchema();
       const { rows } = await pool.query(
-        `INSERT INTO users (id, concordium_identity_status, concordium_account, identity_proof_digest, verified_at)
+        `INSERT INTO concordium_users (id, concordium_identity_status, concordium_account, identity_proof_digest, verified_at)
          VALUES ($1, $2, $3, $4, $5)
          ON CONFLICT (id) DO UPDATE SET
-           concordium_identity_status = COALESCE($2, users.concordium_identity_status),
-           concordium_account = COALESCE($3, users.concordium_account),
-           identity_proof_digest = COALESCE($4, users.identity_proof_digest),
-           verified_at = COALESCE($5, users.verified_at),
+           concordium_identity_status = COALESCE($2, concordium_users.concordium_identity_status),
+           concordium_account = COALESCE($3, concordium_users.concordium_account),
+           identity_proof_digest = COALESCE($4, concordium_users.identity_proof_digest),
+           verified_at = COALESCE($5, concordium_users.verified_at),
            updated_at = NOW()
          RETURNING *`,
         [
@@ -270,7 +268,7 @@ function createPgStore(connectionString) {
     async createChallenge({ challenge, userId, concordiumAccount, statement, expiresAt }) {
       await ensureSchema();
       const { rows } = await pool.query(
-        `INSERT INTO identity_challenges (challenge, user_id, concordium_account, statement_json, expires_at)
+        `INSERT INTO concordium_identity_challenges (challenge, user_id, concordium_account, statement_json, expires_at)
          VALUES ($1, $2, $3, $4::jsonb, $5)
          RETURNING *`,
         [challenge, userId, concordiumAccount, JSON.stringify(statement), expiresAt],
@@ -280,7 +278,7 @@ function createPgStore(connectionString) {
     async consumeChallenge(challenge) {
       await ensureSchema();
       const { rows } = await pool.query(
-        `UPDATE identity_challenges
+        `UPDATE concordium_identity_challenges
          SET consumed_at = NOW()
          WHERE challenge = $1 AND consumed_at IS NULL AND expires_at > NOW()
          RETURNING *`,
@@ -291,7 +289,7 @@ function createPgStore(connectionString) {
     async createAgent(agent) {
       await ensureSchema();
       const { rows } = await pool.query(
-        `INSERT INTO agents (
+        `INSERT INTO concordium_agents (
            id, user_id, name, purpose, concordium_registry_token,
            agent_card_url, verification_status, registry_status, owner_verified, permissions_json
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
@@ -313,12 +311,12 @@ function createPgStore(connectionString) {
     },
     async getAgentById(id) {
       await ensureSchema();
-      const { rows } = await pool.query("SELECT * FROM agents WHERE id = $1", [id]);
+      const { rows } = await pool.query("SELECT * FROM concordium_agents WHERE id = $1", [id]);
       return rows[0] || null;
     },
     async listAgentsByUser(userId) {
       await ensureSchema();
-      const { rows } = await pool.query("SELECT * FROM agents WHERE user_id = $1 ORDER BY created_at DESC", [userId]);
+      const { rows } = await pool.query("SELECT * FROM concordium_agents WHERE user_id = $1 ORDER BY created_at DESC", [userId]);
       return rows;
     },
     async listAllAgents() {
@@ -326,11 +324,11 @@ function createPgStore(connectionString) {
       const { rows } = await pool.query(
         `SELECT a.*, u.concordium_account,
            COALESCE((
-             SELECT COUNT(*)::int FROM agent_verification_events e
+             SELECT COUNT(*)::int FROM concordium_verification_events e
              WHERE e.agent_id = a.id AND e.event_type = 'OPERATION_AUTHORIZED'
            ), 0) AS authorized_ops
-         FROM agents a
-         LEFT JOIN users u ON u.id = a.user_id
+         FROM concordium_agents a
+         LEFT JOIN concordium_users u ON u.id = a.user_id
          ORDER BY a.created_at DESC`,
       );
       return rows;
@@ -340,7 +338,7 @@ function createPgStore(connectionString) {
       const existing = await this.getAgentById(id);
       if (!existing) return null;
       const { rows } = await pool.query(
-        `UPDATE agents SET
+        `UPDATE concordium_agents SET
            concordium_registry_token = $2,
            agent_card_url = $3,
            verification_status = $4,
@@ -366,7 +364,7 @@ function createPgStore(connectionString) {
       await ensureSchema();
       const id = crypto.randomUUID();
       const { rows } = await pool.query(
-        `INSERT INTO agent_verification_events (id, agent_id, user_id, event_type, transaction_hash, verification_result)
+        `INSERT INTO concordium_verification_events (id, agent_id, user_id, event_type, transaction_hash, verification_result)
          VALUES ($1, $2, $3, $4, $5, $6::jsonb)
          RETURNING *`,
         [id, agentId, userId, eventType, transactionHash, JSON.stringify(verificationResult)],
@@ -377,25 +375,25 @@ function createPgStore(connectionString) {
       await ensureSchema();
       if (agentId) {
         const { rows } = await pool.query(
-          "SELECT * FROM agent_verification_events WHERE agent_id = $1 ORDER BY created_at DESC LIMIT 50",
+          "SELECT * FROM concordium_verification_events WHERE agent_id = $1 ORDER BY created_at DESC LIMIT 50",
           [agentId],
         );
         return rows;
       }
       if (userId) {
         const { rows } = await pool.query(
-          "SELECT * FROM agent_verification_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50",
+          "SELECT * FROM concordium_verification_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50",
           [userId],
         );
         return rows;
       }
-      const { rows } = await pool.query("SELECT * FROM agent_verification_events ORDER BY created_at DESC LIMIT 50");
+      const { rows } = await pool.query("SELECT * FROM concordium_verification_events ORDER BY created_at DESC LIMIT 50");
       return rows;
     },
     async createVtuOrder(order) {
       await ensureSchema();
       const { rows } = await pool.query(
-        `INSERT INTO vtu_orders (
+        `INSERT INTO concordium_vtu_orders (
            id, user_id, agent_id, service_id, provider, recipient,
            amount_ngn, amount_micro_ccd, payment_status, fulfillment_status
          ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
@@ -417,7 +415,7 @@ function createPgStore(connectionString) {
     },
     async getVtuOrder(id) {
       await ensureSchema();
-      const { rows } = await pool.query("SELECT * FROM vtu_orders WHERE id = $1", [id]);
+      const { rows } = await pool.query("SELECT * FROM concordium_vtu_orders WHERE id = $1", [id]);
       return rows[0] || null;
     },
     async updateVtuOrder(id, patch) {
@@ -425,7 +423,7 @@ function createPgStore(connectionString) {
       const existing = await this.getVtuOrder(id);
       if (!existing) return null;
       const { rows } = await pool.query(
-        `UPDATE vtu_orders SET
+        `UPDATE concordium_vtu_orders SET
            payment_status = $2,
            fulfillment_status = $3,
            tx_hash = $4,
@@ -448,7 +446,7 @@ function createPgStore(connectionString) {
     async listVtuOrdersByUser(userId) {
       await ensureSchema();
       const { rows } = await pool.query(
-        "SELECT * FROM vtu_orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 25",
+        "SELECT * FROM concordium_vtu_orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 25",
         [userId],
       );
       return rows;
