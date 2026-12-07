@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AccountAddress, AccountTransactionType, CcdAmount, Transaction } from "@concordium/web-sdk";
+import { AccountAddress, AccountTransactionType, CcdAmount, ConcordiumGRPCWebClient, Transaction } from "@concordium/web-sdk";
 import concordiumBadge from "../concordiumbadge.svg";
 import AgentsLeaderboard from "./AgentsLeaderboard.jsx";
 import ConcordiumAgentBadge from "./ConcordiumAgentBadge.jsx";
@@ -144,17 +144,9 @@ function ConcordiumWalletButton({ wallet, onConnect, compact = false }) {
 }
 
 function Dashboard({ wallet, onConnect, navigate, openService }) {
-  const shortAccount = wallet.account ? `${wallet.account.slice(0, 8)}…${wallet.account.slice(-6)}` : "Not connected";
   const [orders, setOrders] = useState([]);
   const [topAgents, setTopAgents] = useState([]);
-  const displayName = (() => {
-    try {
-      return window.localStorage.getItem("agentvtu.profileName") || "Concordium User";
-    } catch {
-      return "Concordium User";
-    }
-  })();
-  const avatarUrl = `https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(wallet.account || displayName)}`;
+  const [balanceCcd, setBalanceCcd] = useState(null);
 
   useEffect(() => {
     const userId = (() => {
@@ -176,16 +168,39 @@ function Dashboard({ wallet, onConnect, navigate, openService }) {
       .catch(() => {});
   }, []);
 
-  const totalSpent = orders
-    .filter((o) => o.payment_status === "SETTLED")
-    .reduce((sum, o) => sum + Number(o.amount_ngn || 0), 0);
+  useEffect(() => {
+    if (!wallet.account) {
+      setBalanceCcd(null);
+      return;
+    }
+    let active = true;
+    const client = new ConcordiumGRPCWebClient("https://grpc.testnet.concordium.com", 20000);
+    client.getAccountInfo(AccountAddress.fromBase58(wallet.account))
+      .then((info) => {
+        if (!active) return;
+        const micro = Number(info?.accountAmount?.microCcdAmount ?? 0);
+        setBalanceCcd(micro / 1_000_000);
+      })
+      .catch(() => {
+        if (active) setBalanceCcd(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [wallet.account]);
+
+  const formattedBalance = balanceCcd !== null
+    ? `${new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(balanceCcd)} CCD`
+    : wallet.account
+      ? "Loading…"
+      : "0.00 CCD";
 
   return (
     <div className="bento-home">
       <section className="bento-wallet-strip" aria-label="Account summary">
         <div>
-          <small>Daily x402 Spend</small>
-          <strong>₦{formatNaira(totalSpent)} <span style={{ fontSize: "0.86rem", fontWeight: 500, opacity: 0.85 }}>/ ₦10,000</span></strong>
+          <small>Concordium Wallet Balance</small>
+          <strong>{formattedBalance}</strong>
         </div>
         <div className="bento-wallet-strip-actions">
           {!wallet.account ? (
