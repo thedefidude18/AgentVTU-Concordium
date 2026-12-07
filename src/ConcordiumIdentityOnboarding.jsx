@@ -229,11 +229,11 @@ export default function ConcordiumIdentityOnboarding({
           </div>
           <div className="stepper-meta-row">
             <span>Network</span>
-            <strong>Concordium Testnet</strong>
+            <strong>Testnet</strong>
           </div>
           <div className="stepper-meta-row">
             <span>Privacy</span>
-            <strong>Zero-knowledge proof · zero PII stored</strong>
+            <strong>ZK Proof · No PII</strong>
           </div>
         </div>
 
@@ -245,15 +245,15 @@ export default function ConcordiumIdentityOnboarding({
             </div>
             <div className="stepper-body">
               <div className="stepper-body-head">
-                <strong>Connect Concordium Wallet</strong>
+                <strong>Connect Wallet</strong>
                 {!wallet.account && (
                   <button type="button" className="product-outline-button" onClick={onConnect} disabled={busy}>
-                    Connect Wallet
+                    Connect
                   </button>
                 )}
               </div>
               <p className="stepper-body-sub">
-                {wallet.account ? `Connected to ${shortOwner}` : "Authorize your testnet owner account in Concordium Wallet for Web."}
+                {wallet.account ? shortOwner : "Testnet account required"}
               </p>
             </div>
           </div>
@@ -273,12 +273,12 @@ export default function ConcordiumIdentityOnboarding({
                     onClick={verifyConcordiumId}
                     disabled={busy || !wallet.account}
                   >
-                    {busy ? "Verifying…" : "Verify (ZK Proof)"}
+                    {busy ? "Verifying…" : "Verify"}
                   </button>
                 )}
               </div>
               <p className="stepper-body-sub">
-                {isHumanVerified ? "Verified human owner on Concordium testnet." : "One-time zero-knowledge compliance proof."}
+                {isHumanVerified ? "Verified" : "One-time ZK proof"}
               </p>
             </div>
           </div>
@@ -290,10 +290,10 @@ export default function ConcordiumIdentityOnboarding({
             </div>
             <div className="stepper-body">
               <div className="stepper-body-head">
-                <strong>Create Accountable Agent</strong>
+                <strong>Create Agent</strong>
                 {mode === "profile" && isHumanVerified && onNavigate && (
                   <button type="button" className="product-outline-button" onClick={() => onNavigate("create-agent")}>
-                    Open Form
+                    Open
                   </button>
                 )}
               </div>
@@ -302,7 +302,7 @@ export default function ConcordiumIdentityOnboarding({
                   <input
                     className="onboarding-input"
                     type="text"
-                    placeholder="Agent name (e.g. Airtime Agent, Gift Card Agent)"
+                    placeholder="Agent name"
                     value={agentName}
                     onChange={(e) => setAgentName(e.target.value)}
                     disabled={!isHumanVerified || busy}
@@ -333,7 +333,7 @@ export default function ConcordiumIdentityOnboarding({
                 </form>
               )}
               {!isHumanVerified && (
-                <p className="stepper-body-sub">Complete Concordium ID verification above to unlock agent creation.</p>
+                <p className="stepper-body-sub">Verify ID first</p>
               )}
             </div>
           </div>
@@ -344,10 +344,10 @@ export default function ConcordiumIdentityOnboarding({
             </div>
             <div className="stepper-body">
               <div className="stepper-body-head">
-                <strong>Register & Activate ({agents.length})</strong>
+                <strong>Activate Badge ({agents.length})</strong>
               </div>
               {agents.length === 0 ? (
-                <p className="stepper-body-sub">Created agents appear here for CIS-8004 badge activation.</p>
+                <p className="stepper-body-sub">No agents yet</p>
               ) : (
                 <div className="onboarding-stack">
                   {agents.map((agent) => (
