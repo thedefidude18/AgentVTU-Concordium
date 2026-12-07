@@ -96,16 +96,14 @@ export async function verifyTestnetPresentation({ presentationJson, expectedChal
     }
     return {
       type: "account",
-      credId: CredentialRegistrationId.fromHexString(credId),
-      commitments: matched.value.contents.commitments || matched.value.contents.policy?.commitments,
-      arData: matched.value.contents.arData,
+      commitments: matched.value.contents.commitments.cmmAttributes,
     };
   });
 
   let verified = false;
   try {
     const result = verifyPresentation(presentation, globalContext, publicData);
-    verified = result === true || (result && result.verified === true);
+    verified = Boolean(result);
   } catch (err) {
     throw new HttpError(403, "IDENTITY_PROOF_INVALID", `Concordium ID zero-knowledge proof verification failed: ${err?.message || err}`);
   }
