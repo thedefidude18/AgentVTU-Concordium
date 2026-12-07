@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AccountAddress, AccountTransactionType, CcdAmount, Transaction } from "@concordium/web-sdk";
 import concordiumBadge from "../concordiumbadge.svg";
 import AgentsLeaderboard from "./AgentsLeaderboard.jsx";
 import ConcordiumAgentBadge from "./ConcordiumAgentBadge.jsx";
@@ -144,6 +145,26 @@ function ConcordiumWalletButton({ wallet, onConnect, compact = false }) {
 
 function Dashboard({ wallet, onConnect, navigate, openService }) {
   const account = wallet.account ? `${wallet.account.slice(0, 12)}…${wallet.account.slice(-8)}` : "Connect your Concordium Web Wallet";
+  const [orders, setOrders] = useState([]);
+
+  useEffect(() => {
+    const userId = (() => {
+      try {
+        return window.localStorage.getItem("agentvtu.userId") || "";
+      } catch {
+        return "";
+      }
+    })();
+    if (!userId) return;
+    fetch(`/api/vtu-purchase?userId=${encodeURIComponent(userId)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { orders: [] }))
+      .then((d) => setOrders(Array.isArray(d.orders) ? d.orders : []))
+      .catch(() => {});
+  }, []);
+
+  const totalSpent = orders
+    .filter((o) => o.payment_status === "SETTLED")
+    .reduce((sum, o) => sum + Number(o.amount_ngn || 0), 0);
   return (
     <>
       <PageHeading
@@ -169,10 +190,10 @@ function Dashboard({ wallet, onConnect, navigate, openService }) {
 
         <article className="product-spend-card">
           <div className="product-card-title"><span className="product-card-icon"><Icon name="shield" /></span><span>Daily service limit</span></div>
-          <div className="product-spend-amount">₦0 <small>of ₦5,000</small></div>
-          <div className="product-progress"><span style={{ width: "0%" }} /></div>
-          <div className="product-spend-caption"><span>No purchases recorded</span><span>₦5,000 available</span></div>
-          <p>Transactions will appear here when Concordium testnet payments are available.</p>
+          <div className="product-spend-amount">₦{formatNaira(totalSpent)} <small>of ₦10,000</small></div>
+          <div className="product-progress"><span style={{ width: `${Math.min(100, (totalSpent / 10000) * 100)}%` }} /></div>
+          <div className="product-spend-caption"><span>{orders.length} x402 order(s)</span><span>₦{formatNaira(Math.max(0, 10000 - totalSpent))} available</span></div>
+          <p>Settled x402 purchases on Concordium testnet appear in Recent Activity.</p>
         </article>
       </section>
 
@@ -199,13 +220,32 @@ function Dashboard({ wallet, onConnect, navigate, openService }) {
         <article className="product-panel">
           <div className="product-section-heading">
             <div><span className="product-eyebrow">RECENT ACTIVITY</span><h2>Your transactions</h2></div>
-            <span className="product-empty-status"><Icon name="clock" size={14} /> No activity yet</span>
+            <span className="product-empty-status"><Icon name="clock" size={14} /> {orders.length > 0 ? `${orders.length} order(s)` : "No activity yet"}</span>
           </div>
-          <div className="product-empty-state">
-            <span className="product-empty-icon"><Icon name="clock" size={21} /></span>
-            <strong>Nothing to show yet</strong>
-            <p>Completed services and account activity will appear here.</p>
-          </div>
+          {orders.length === 0 ? (
+            <div className="product-empty-state">
+              <span className="product-empty-icon"><Icon name="clock" size={21} /></span>
+              <strong>Nothing to show yet</strong>
+              <p>Completed x402 services and account activity will appear here.</p>
+            </div>
+          ) : (
+            <div style={{ display: "grid", gap: "10px", marginTop: "12px" }}>
+              {orders.slice(0, 5).map((order) => (
+                <div key={order.id} style={{ border: "1px solid var(--line)", borderRadius: "10px", padding: "12px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                  <div>
+                    <strong>{order.provider} {order.service_id}</strong> · <span style={{ color: "var(--muted)" }}>{order.recipient}</span>
+                    <div style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
+                      {order.payment_status} · {order.fulfillment_status}
+                      {order.tx_hash && (
+                        <> · <a href={`https://testnet.ccdexplorer.io/transaction/${order.tx_hash}`} target="_blank" rel="noreferrer">CCDExplorer</a></>
+                      )}
+                    </div>
+                  </div>
+                  <strong>₦{formatNaira(order.amount_ngn)}</strong>
+                </div>
+              ))}
+            </div>
+          )}
         </article>
 
         <article className="product-panel product-integration-panel">
@@ -239,17 +279,167 @@ function Dashboard({ wallet, onConnect, navigate, openService }) {
   );
 }
 
-function RechargeConsole({ serviceId, setServiceId, provider, setProvider, recipient, setRecipient, amount, setAmount }) {
+function RechargeConsole({
+  serviceId,
+  setServiceId,
+  provider,
+  setProvider,
+  recipient,
+  setRecipient,
+  amount,
+  setAmount,
+  wallet,
+  providerRef,
+  onConnect,
+  navigate,
+}) {
   const service = serviceOptions[serviceId] || serviceOptions.airtime;
   const selectedPlan = service.plans?.find((plan) => plan.price === Number(amount));
   const charge = selectedPlan?.price ?? Number(amount || 0);
+  const [agents, setAgents] = useState([]);
+  const [selectedAgentId, setSelectedAgentId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [statusStep, setStatusStep] = useState("");
+  const [receipt, setReceipt] = useState(null);
+  const [error, setError] = useState("");
+
+  const userId = (() => {
+    try {
+      return window.localStorage.getItem("agentvtu.userId") || "";
+    } catch {
+      return "";
+    }
+  })();
+
+  useEffect(() => {
+    if (!userId) return;
+    fetch(`/api/agents?userId=${encodeURIComponent(userId)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { agents: [] }))
+      .then((d) => {
+        const list = Array.isArray(d.agents) ? d.agents : [];
+        setAgents(list);
+        const firstActive = list.find((a) => a.verification_status === "ACTIVE") || list[0];
+        if (firstActive && !selectedAgentId) setSelectedAgentId(firstActive.id);
+      })
+      .catch(() => {});
+  }, [userId, selectedAgentId]);
+
+  const activeAgents = agents.filter((a) => a.verification_status === "ACTIVE");
+  const estimatedCcd = charge > 0 ? (charge / 100).toFixed(2) : "0.00";
+
+  const payWithX402 = async () => {
+    setBusy(true);
+    setError("");
+    setReceipt(null);
+    setStatusStep("Checking agent verification & requesting x402 quote…");
+    try {
+      if (!userId || !selectedAgentId) {
+        throw new Error("Verify Concordium ID and activate an agent in Create Agent first.");
+      }
+      if (!wallet.account) {
+        throw new Error("Connect your Concordium Browser Wallet first.");
+      }
+      if (!recipient.trim()) {
+        throw new Error(`Enter a valid ${service.recipientLabel.toLowerCase()}.`);
+      }
+
+      const body = {
+        userId,
+        ownerAccount: wallet.account,
+        agentId: selectedAgentId,
+        serviceId,
+        provider,
+        recipient: recipient.trim(),
+        amountNgn: charge,
+      };
+
+      const challengeRes = await fetch("/api/vtu-purchase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const challengePayload = await challengeRes.json().catch(() => ({}));
+      if (challengeRes.status !== 402) {
+        throw new Error(challengePayload.error || "Failed to obtain x402 payment challenge.");
+      }
+
+      const accept = challengePayload.x402?.accepts?.[0];
+      if (!accept?.payTo || !accept?.maxAmountRequired) {
+        throw new Error("Invalid x402 Payment-Required payload.");
+      }
+
+      setStatusStep(`Approve ${estimatedCcd} testnet CCD transfer in Concordium Wallet…`);
+      const walletProvider = providerRef?.current || await detectConcordiumWallet();
+      let txHash = "";
+
+      if (accept.extra?.sponsored && typeof walletProvider.sponsorTransaction === "function") {
+        const unsignedTx = Transaction.transfer({
+          amount: CcdAmount.fromMicroCcd(BigInt(accept.maxAmountRequired)),
+          toAddress: AccountAddress.fromBase58(accept.payTo),
+        });
+        const sponsorRes = await fetch("/api/sponsor", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            userId,
+            agentId: selectedAgentId,
+            sender: wallet.account,
+            transaction: Transaction.toJSON(unsignedTx),
+          }),
+        });
+        if (sponsorRes.ok) {
+          const { sponsoredTransaction } = await sponsorRes.json();
+          setStatusStep("Sponsor co-signed gas fee! Approve in Concordium Wallet…");
+          txHash = await walletProvider.sponsorTransaction(wallet.account, sponsoredTransaction);
+        }
+      }
+
+      if (!txHash) {
+        txHash = await walletProvider.sendTransaction(
+          wallet.account,
+          AccountTransactionType.Transfer,
+          {
+            amount: CcdAmount.fromMicroCcd(BigInt(accept.maxAmountRequired)),
+            toAddress: AccountAddress.fromBase58(accept.payTo),
+          },
+        );
+      }
+
+      setStatusStep("Confirming on Concordium testnet & fulfilling via VTpass…");
+      const paymentSignature = window.btoa(JSON.stringify({
+        orderId: challengePayload.orderId,
+        txHash,
+      }));
+
+      const finalRes = await fetch("/api/vtu-purchase", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "PAYMENT-SIGNATURE": paymentSignature,
+        },
+        body: JSON.stringify(body),
+      });
+      const finalPayload = await finalRes.json().catch(() => ({}));
+      if (!finalRes.ok) {
+        throw new Error(finalPayload.error || "x402 settlement or VTpass fulfillment failed.");
+      }
+
+      setReceipt(finalPayload);
+      setStatusStep("");
+    } catch (err) {
+      setError(err?.message || "x402 payment failed.");
+      setStatusStep("");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <>
       <PageHeading
-        eyebrow="AGENTVTU SERVICES"
+        eyebrow="AGENTVTU SERVICES · X402 TESTNET"
         title="Recharge and bill payments"
-        description="Choose a service and enter the details. Checkout will be enabled once Concordium testnet payments are connected."
+        description="Verified agents pay via Concordium x402 on testnet and fulfill automatically through VTpass sandbox."
       />
 
       <div className="product-service-tabs" role="group" aria-label="Select service">
@@ -305,15 +495,60 @@ function RechargeConsole({ serviceId, setServiceId, provider, setProvider, recip
             <div><span>₦</span><input type="number" min="50" max="50000" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Enter amount" /></div>
           </label>
 
-          <div className="product-checkout-notice" role="status">
-            <span><Icon name="shield" size={18} /></span>
-            <p><strong>Checkout is temporarily paused</strong><small>Payments are not available until this service is connected to Concordium testnet.</small></p>
+          <div className="product-field">
+            <span>Executing Agent (Verified Active Required)</span>
+            {activeAgents.length > 0 ? (
+              <select className="onboarding-input" value={selectedAgentId} onChange={(e) => setSelectedAgentId(e.target.value)}>
+                {agents.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name} ({a.verification_status})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="onboarding-lock-banner">
+                <span>No ACTIVE verified agent found.</span>
+                <button type="button" className="product-text-button" onClick={() => navigate("create-agent")}>
+                  Onboard an agent <Icon name="arrow" size={14} />
+                </button>
+              </div>
+            )}
           </div>
-          <button className="product-checkout-button" type="button" disabled>
-            {charge > 0 ? `Continue · ₦${formatNaira(charge)}` : "Enter an amount"}
-            <Icon name="arrow" size={16} />
-          </button>
-          <p className="product-checkout-footnote">Your details stay on this page. No payment or service order is sent.</p>
+
+          {statusStep && <div className="product-panel" style={{ padding: "12px 14px" }} role="status">{statusStep}</div>}
+          {error && <div className="product-wallet-alert" role="alert">{error}</div>}
+          {receipt && (
+            <div className="product-panel" style={{ padding: "14px 16px", border: "1px solid #0f7b4b", background: "#f2fbf6" }} role="status">
+              <strong>Order Fulfilled ({receipt.fulfillment?.mode})</strong>
+              <div style={{ fontSize: "0.9rem", marginTop: "6px", display: "grid", gap: "4px" }}>
+                <span>VTpass Request ID: <code>{receipt.fulfillment?.requestId}</code></span>
+                {receipt.fulfillment?.voucherCode && (
+                  <span>Voucher Code: <code>{receipt.fulfillment.voucherCode}</code></span>
+                )}
+                <a href={receipt.settlement?.ccdExplorerUrl} target="_blank" rel="noreferrer">
+                  View transaction on CCDExplorer →
+                </a>
+              </div>
+            </div>
+          )}
+
+          {!wallet.account ? (
+            <button className="product-checkout-button" type="button" onClick={onConnect}>
+              Connect Concordium Wallet to Pay
+              <Icon name="arrow" size={16} />
+            </button>
+          ) : (
+            <button
+              className="product-checkout-button"
+              type="button"
+              onClick={payWithX402}
+              disabled={busy || charge <= 0 || !selectedAgentId}
+            >
+              {busy ? "Processing x402 payment…" : charge > 0 ? `Pay ${estimatedCcd} CCD (₦${formatNaira(charge)}) via x402` : "Enter an amount"}
+              <Icon name="arrow" size={16} />
+            </button>
+          )}
+          <p className="product-checkout-footnote">Protected by Concordium ID + Agent Registry middleware · Testnet CCD settled before VTpass fulfillment.</p>
         </section>
 
         <aside className="product-recharge-aside">
@@ -525,7 +760,22 @@ export default function ProductExperience() {
             </div>
           )}
           {activePage === "overview" && <Dashboard wallet={wallet} onConnect={connectWallet} navigate={navigate} openService={openService} />}
-          {activePage === "recharge" && <RechargeConsole serviceId={serviceId} setServiceId={setServiceId} provider={provider} setProvider={setProvider} recipient={recipient} setRecipient={setRecipient} amount={amount} setAmount={setAmount} />}
+          {activePage === "recharge" && (
+            <RechargeConsole
+              serviceId={serviceId}
+              setServiceId={setServiceId}
+              provider={provider}
+              setProvider={setProvider}
+              recipient={recipient}
+              setRecipient={setRecipient}
+              amount={amount}
+              setAmount={setAmount}
+              wallet={wallet}
+              providerRef={providerRef}
+              onConnect={connectWallet}
+              navigate={navigate}
+            />
+          )}
           {activePage === "agents" && (
             <>
               <PageHeading eyebrow="CONCORDIUM TESTNET" title="Agents & Leaderboard" description="All accountable agents on the platform, ranked by verification status and authorized operations." />

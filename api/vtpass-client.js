@@ -1,0 +1,128 @@
+import crypto from "node:crypto";
+import { HttpError } from "./_shared.js";
+
+const VTPASS_SERVICE_MAP = {
+  airtime: {
+    MTN: "mtn",
+    Airtel: "airtel",
+    Glo: "glo",
+    "9mobile": "etisalat",
+  },
+  data: {
+    MTN: "mtn-data",
+    Airtel: "airtel-data",
+    Glo: "glo-data",
+    "9mobile": "etisalat-data",
+  },
+  electricity: {
+    "Ikeja Electric": "ikeja-electric",
+    "Eko Electric": "eko-electric",
+    AEDC: "abuja-electric",
+    IBEDC: "ibadan-electric",
+  },
+  cable: {
+    DStv: "dstv",
+    GOtv: "gotv",
+    StarTimes: "startimes",
+  },
+  internet: {
+    Smile: "smile-direct",
+    Spectranet: "spectranet",
+  },
+};
+
+export function generateVtpassRequestId() {
+  const lagosParts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Africa/Lagos",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(new Date());
+  const part = (type) => lagosParts.find((p) => p.type === type)?.value || "00";
+  const stamp = `${part("year")}${part("month")}${part("day")}${part("hour")}${part("minute")}`;
+  return `${stamp}${crypto.randomBytes(4).toString("hex")}`;
+}
+
+export function resolveVtpassServiceId(serviceId, provider) {
+  const mapped = VTPASS_SERVICE_MAP[serviceId]?.[provider];
+  if (mapped) return mapped;
+  return null;
+}
+
+export async function fulfillWithVtpass({
+  serviceId,
+  provider,
+  recipient,
+  amountNgn,
+  fetchImpl = fetch,
+}) {
+  const baseUrl = (process.env.VTPASS_BASE_URL || "https://sandbox.vtpass.com/api").replace(/\/+$/, "");
+  const isProductionUrl = !baseUrl.includes("sandbox");
+  if (isProductionUrl && process.env.VTPASS_ALLOW_PRODUCTION !== "true") {
+    throw new HttpError(403, "VTPASS_PRODUCTION_BLOCKED", "VTpass production calls are disabled unless VTPASS_ALLOW_PRODUCTION=true.");
+  }
+
+  const requestId = generateVtpassRequestId();
+  const vtpassServiceId = resolveVtpassServiceId(serviceId, provider);
+
+  // Giftcards / unsupported sandbox providers use deterministic sandbox voucher issuance
+  // when VTpass sandbox does not expose that international brand.
+  if (serviceId === "giftcard" || !vtpassServiceId) {
+    const voucherCode = `AGV-${provider.toUpperCase().slice(0, 4)}-${crypto.randomBytes(4).toString("hex").toUpperCase()}`;
+    return {
+      requestId,
+      mode: "sandbox-voucher",
+      status: "delivered",
+      voucherCode,
+      provider,
+      recipient,
+      amountNgn,
+    };
+  }
+
+  const apiKey = process.env.VTPASS_API_KEY;
+  const secretKey = process.env.VTPASS_SECRET_KEY;
+  if (!apiKey || !secretKey) {
+    throw new HttpError(500, "VTPASS_CREDENTIALS_MISSING", "VTpass API credentials are not configured on the server.");
+  }
+
+  const body = {
+    request_id: requestId,
+    serviceID: vtpassServiceId,
+    amount: Number(amountNgn),
+    phone: recipient,
+  };
+  if (serviceId === "electricity" || serviceId === "cable" || serviceId === "internet") {
+    body.billersCode = recipient;
+    body.variation_code = serviceId === "electricity" ? "prepaid" : "default";
+  }
+
+  const response = await fetchImpl(`${baseUrl}/pay`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "api-key": apiKey,
+      "secret-key": secretKey,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new HttpError(502, "VTPASS_REQUEST_FAILED", payload?.response_description || "VTpass fulfillment failed.");
+  }
+
+  return {
+    requestId,
+    mode: "vtpass-sandbox",
+    vtpassServiceId,
+    code: payload.code || null,
+    status: payload.content?.transactions?.status || payload.response_description || "submitted",
+    transactionId: payload.content?.transactions?.transactionId || null,
+    purchasedCode: payload.purchased_code || null,
+    raw: payload,
+  };
+}

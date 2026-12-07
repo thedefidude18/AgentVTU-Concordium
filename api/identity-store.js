@@ -43,6 +43,23 @@ CREATE TABLE IF NOT EXISTS agent_verification_events (
   verification_result JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE TABLE IF NOT EXISTS vtu_orders (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+  service_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  recipient TEXT NOT NULL,
+  amount_ngn INTEGER NOT NULL,
+  amount_micro_ccd BIGINT NOT NULL,
+  payment_status TEXT NOT NULL DEFAULT 'PAYMENT_REQUIRED',
+  fulfillment_status TEXT NOT NULL DEFAULT 'PENDING',
+  tx_hash TEXT,
+  vtpass_request_id TEXT,
+  vtpass_response_json JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 export function createInMemoryStore() {
@@ -50,6 +67,7 @@ export function createInMemoryStore() {
   const challenges = new Map();
   const agents = new Map();
   const events = [];
+  const orders = new Map();
 
   return {
     kind: "memory",
@@ -162,6 +180,36 @@ export function createInMemoryStore() {
     },
     async listEvents({ userId = null, agentId = null } = {}) {
       return events.filter((e) => (!userId || e.user_id === userId) && (!agentId || e.agent_id === agentId));
+    },
+    async createVtuOrder(order) {
+      const now = new Date().toISOString();
+      const record = {
+        ...order,
+        payment_status: order.payment_status || "PAYMENT_REQUIRED",
+        fulfillment_status: order.fulfillment_status || "PENDING",
+        tx_hash: order.tx_hash ?? null,
+        vtpass_request_id: order.vtpass_request_id ?? null,
+        vtpass_response_json: order.vtpass_response_json ?? null,
+        created_at: now,
+        updated_at: now,
+      };
+      orders.set(record.id, record);
+      return record;
+    },
+    async getVtuOrder(id) {
+      return orders.get(id) || null;
+    },
+    async updateVtuOrder(id, patch) {
+      const existing = orders.get(id);
+      if (!existing) return null;
+      const updated = { ...existing, ...patch, updated_at: new Date().toISOString() };
+      orders.set(id, updated);
+      return updated;
+    },
+    async listVtuOrdersByUser(userId) {
+      return Array.from(orders.values())
+        .filter((o) => o.user_id === userId)
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
     },
   };
 }
@@ -340,6 +388,67 @@ function createPgStore(connectionString) {
         return rows;
       }
       const { rows } = await pool.query("SELECT * FROM agent_verification_events ORDER BY created_at DESC LIMIT 50");
+      return rows;
+    },
+    async createVtuOrder(order) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `INSERT INTO vtu_orders (
+           id, user_id, agent_id, service_id, provider, recipient,
+           amount_ngn, amount_micro_ccd, payment_status, fulfillment_status
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING *`,
+        [
+          order.id,
+          order.user_id,
+          order.agent_id,
+          order.service_id,
+          order.provider,
+          order.recipient,
+          order.amount_ngn,
+          order.amount_micro_ccd,
+          order.payment_status || "PAYMENT_REQUIRED",
+          order.fulfillment_status || "PENDING",
+        ],
+      );
+      return rows[0];
+    },
+    async getVtuOrder(id) {
+      await ensureSchema();
+      const { rows } = await pool.query("SELECT * FROM vtu_orders WHERE id = $1", [id]);
+      return rows[0] || null;
+    },
+    async updateVtuOrder(id, patch) {
+      await ensureSchema();
+      const existing = await this.getVtuOrder(id);
+      if (!existing) return null;
+      const { rows } = await pool.query(
+        `UPDATE vtu_orders SET
+           payment_status = $2,
+           fulfillment_status = $3,
+           tx_hash = $4,
+           vtpass_request_id = $5,
+           vtpass_response_json = $6::jsonb,
+           updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [
+          id,
+          patch.payment_status ?? existing.payment_status,
+          patch.fulfillment_status ?? existing.fulfillment_status,
+          patch.tx_hash !== undefined ? patch.tx_hash : existing.tx_hash,
+          patch.vtpass_request_id !== undefined ? patch.vtpass_request_id : existing.vtpass_request_id,
+          JSON.stringify(patch.vtpass_response_json !== undefined ? patch.vtpass_response_json : existing.vtpass_response_json),
+        ],
+      );
+      return rows[0];
+    },
+    async listVtuOrdersByUser(userId) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        "SELECT * FROM vtu_orders WHERE user_id = $1 ORDER BY created_at DESC LIMIT 25",
+        [userId],
+      );
       return rows;
     },
   };

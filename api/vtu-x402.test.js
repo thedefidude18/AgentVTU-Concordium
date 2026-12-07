@@ -1,0 +1,141 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createAgentVerificationMiddleware } from "./agent-verification-middleware.js";
+import { createIdentityService } from "./concordium-identity-service.js";
+import { createInMemoryStore } from "./identity-store.js";
+import { createVtuPurchaseService } from "./vtu-purchase.js";
+
+const OWNER_ACCOUNT = "4TB1nn7E2xQ5TiuyXYsFKdTpXjHhWsxhphjW5YR2Lzt77AARZS";
+const BADGE_TOKEN = "JyP9WyvuUqADHx4rPBHnd";
+const TX_HASH = "a".repeat(64);
+
+async function setupVerifiedActiveAgent() {
+  const store = createInMemoryStore();
+  const lookupRegistry = async (token) => ({
+    lookupType: "badge",
+    tokenAddress: token,
+    tokenId: "1956",
+    network: "testnet",
+    status: "Active",
+    ownerAccount: OWNER_ACCOUNT,
+    verified: true,
+    checks: { cardIntegrity: true },
+    issues: [],
+  });
+  const identityService = createIdentityService({
+    store,
+    verifyProof: async ({ expectedChallenge }) => ({
+      verified: true,
+      proofDigest: `digest_${expectedChallenge.slice(0, 12)}`,
+    }),
+    lookupRegistry,
+  });
+
+  const { challenge } = await identityService.createIdentityChallenge({
+    userId: "user-x402",
+    concordiumAccount: OWNER_ACCOUNT,
+  });
+  await identityService.verifyIdentityPresentation({
+    userId: "user-x402",
+    challenge,
+    presentationJson: { presentationContext: challenge },
+  });
+  const { agent } = await identityService.createAgent({
+    userId: "user-x402",
+    name: "Airtime & Giftcard Agent",
+    purpose: "airtime",
+    maxAmountNgn: 15000,
+  });
+  await identityService.submitAgentRegistration({
+    userId: "user-x402",
+    agentId: agent.id,
+    concordiumRegistryToken: BADGE_TOKEN,
+  });
+  await identityService.verifyAndActivateAgent({
+    userId: "user-x402",
+    agentId: agent.id,
+  });
+
+  const enforceAgentVerification = createAgentVerificationMiddleware({ store, lookupRegistry });
+  const vtuService = createVtuPurchaseService({
+    store,
+    enforceAgentVerification,
+    settlePayment: async ({ expectedOrderId, expectedAmountMicroCcd }) => ({
+      settled: true,
+      txHash: TX_HASH,
+      paidMicroCcd: expectedAmountMicroCcd,
+      ccdExplorerUrl: `https://testnet.ccdexplorer.io/transaction/${TX_HASH}`,
+      settlementMode: "concordium-testnet-transfer",
+      orderId: expectedOrderId,
+    }),
+    fulfill: async ({ serviceId, provider, recipient, amountNgn }) => ({
+      requestId: "vtpass_req_001",
+      mode: "vtpass-sandbox",
+      status: "delivered",
+      serviceId,
+      provider,
+      recipient,
+      amountNgn,
+    }),
+  });
+
+  return { store, agent, vtuService };
+}
+
+test("x402 purchase returns 402 PAYMENT-REQUIRED challenge then settles and fulfills with VTpass", async () => {
+  const { store, agent, vtuService } = await setupVerifiedActiveAgent();
+
+  // Step 1: No PAYMENT-SIGNATURE -> 402 challenge
+  const challengeRes = await vtuService.processPurchase({
+    userId: "user-x402",
+    ownerAccount: OWNER_ACCOUNT,
+    agentId: agent.id,
+    serviceId: "airtime",
+    provider: "MTN",
+    recipient: "08031234567",
+    amountNgn: 500,
+  });
+
+  assert.equal(challengeRes.status, 402);
+  assert.ok(challengeRes.headers["PAYMENT-REQUIRED"]);
+  assert.equal(challengeRes.body.code, "PAYMENT_REQUIRED");
+
+  const orderId = challengeRes.body.orderId;
+  const sigHeader = Buffer.from(JSON.stringify({ orderId, txHash: TX_HASH }), "utf8").toString("base64");
+
+  // Step 2: Retry with PAYMENT-SIGNATURE -> settles on Concordium & fulfills with VTpass
+  const fulfilledRes = await vtuService.processPurchase({
+    userId: "user-x402",
+    ownerAccount: OWNER_ACCOUNT,
+    agentId: agent.id,
+    serviceId: "airtime",
+    provider: "MTN",
+    recipient: "08031234567",
+    amountNgn: 500,
+    paymentSignatureHeader: sigHeader,
+  });
+
+  assert.equal(fulfilledRes.status, 200);
+  assert.equal(fulfilledRes.body.order.payment_status, "SETTLED");
+  assert.equal(fulfilledRes.body.order.fulfillment_status, "FULFILLED");
+  assert.equal(fulfilledRes.body.settlement.txHash, TX_HASH);
+  assert.equal(fulfilledRes.body.fulfillment.requestId, "vtpass_req_001");
+
+  const orders = await store.listVtuOrdersByUser("user-x402");
+  assert.equal(orders.length, 1);
+});
+
+test("x402 purchase blocks unverified user before issuing 402 challenge", async () => {
+  const { vtuService } = await setupVerifiedActiveAgent();
+  await assert.rejects(
+    () => vtuService.processPurchase({
+      userId: "unverified-user",
+      agentId: "missing",
+      serviceId: "giftcard",
+      provider: "Amazon",
+      recipient: "user@example.com",
+      amountNgn: 5000,
+    }),
+    (err) => err.code === "HUMAN_OWNER_NOT_VERIFIED",
+  );
+});
