@@ -20,6 +20,27 @@ CREATE TABLE IF NOT EXISTS concordium_identity_challenges (
   consumed_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE TABLE IF NOT EXISTS concordium_chat_auth_challenges (
+  nonce TEXT PRIMARY KEY,
+  account_address TEXT NOT NULL,
+  message TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS concordium_chat_sessions (
+  token_hash TEXT PRIMARY KEY,
+  account_address TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  revoked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS concordium_chat_rate_limits (
+  account_address TEXT NOT NULL,
+  window_start TIMESTAMPTZ NOT NULL,
+  request_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (account_address, window_start)
+);
 CREATE TABLE IF NOT EXISTS concordium_agents (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES concordium_users(id) ON DELETE CASCADE,
@@ -65,6 +86,9 @@ CREATE TABLE IF NOT EXISTS concordium_vtu_orders (
 export function createInMemoryStore() {
   const users = new Map();
   const challenges = new Map();
+  const chatAuthChallenges = new Map();
+  const chatSessions = new Map();
+  const chatRateLimits = new Map();
   const agents = new Map();
   const events = [];
   const orders = new Map();
@@ -115,6 +139,57 @@ export function createInMemoryStore() {
       if (new Date(record.expires_at).getTime() <= Date.now()) return null;
       record.consumed_at = new Date().toISOString();
       return record;
+    },
+    async createChatAuthChallenge({ nonce, accountAddress, message, expiresAt }) {
+      const record = {
+        nonce,
+        account_address: accountAddress,
+        message,
+        expires_at: expiresAt,
+        consumed_at: null,
+        created_at: new Date().toISOString(),
+      };
+      chatAuthChallenges.set(nonce, record);
+      return record;
+    },
+    async consumeChatAuthChallenge({ nonce, accountAddress }) {
+      const record = chatAuthChallenges.get(nonce);
+      if (
+        !record ||
+        record.consumed_at ||
+        record.account_address !== accountAddress ||
+        new Date(record.expires_at).getTime() <= Date.now()
+      ) return null;
+      record.consumed_at = new Date().toISOString();
+      return record;
+    },
+    async createChatSession({ tokenHash, accountAddress, expiresAt }) {
+      const record = {
+        token_hash: tokenHash,
+        account_address: accountAddress,
+        expires_at: expiresAt,
+        revoked_at: null,
+        created_at: new Date().toISOString(),
+      };
+      chatSessions.set(tokenHash, record);
+      return record;
+    },
+    async getChatSessionByTokenHash(tokenHash) {
+      const record = chatSessions.get(tokenHash);
+      if (!record || record.revoked_at || new Date(record.expires_at).getTime() <= Date.now()) return null;
+      return record;
+    },
+    async revokeChatSession(tokenHash) {
+      const record = chatSessions.get(tokenHash);
+      if (!record || record.revoked_at) return false;
+      record.revoked_at = new Date().toISOString();
+      return true;
+    },
+    async incrementChatRateLimit(accountAddress, windowStart) {
+      const key = `${accountAddress}:${windowStart}`;
+      const count = (chatRateLimits.get(key) || 0) + 1;
+      chatRateLimits.set(key, count);
+      return count;
     },
     async createAgent(agent) {
       const now = new Date().toISOString();
@@ -292,6 +367,67 @@ function createPgStore(connectionString) {
         [challenge],
       );
       return rows[0] || null;
+    },
+    async createChatAuthChallenge({ nonce, accountAddress, message, expiresAt }) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `INSERT INTO concordium_chat_auth_challenges (nonce, account_address, message, expires_at)
+         VALUES ($1, $2, $3, $4)
+         RETURNING *`,
+        [nonce, accountAddress, message, expiresAt],
+      );
+      return rows[0];
+    },
+    async consumeChatAuthChallenge({ nonce, accountAddress }) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `UPDATE concordium_chat_auth_challenges
+         SET consumed_at = NOW()
+         WHERE nonce = $1 AND account_address = $2 AND consumed_at IS NULL AND expires_at > NOW()
+         RETURNING *`,
+        [nonce, accountAddress],
+      );
+      return rows[0] || null;
+    },
+    async createChatSession({ tokenHash, accountAddress, expiresAt }) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `INSERT INTO concordium_chat_sessions (token_hash, account_address, expires_at)
+         VALUES ($1, $2, $3)
+         RETURNING *`,
+        [tokenHash, accountAddress, expiresAt],
+      );
+      return rows[0];
+    },
+    async getChatSessionByTokenHash(tokenHash) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `SELECT * FROM concordium_chat_sessions
+         WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > NOW()`,
+        [tokenHash],
+      );
+      return rows[0] || null;
+    },
+    async revokeChatSession(tokenHash) {
+      await ensureSchema();
+      const { rowCount } = await pool.query(
+        `UPDATE concordium_chat_sessions SET revoked_at = NOW()
+         WHERE token_hash = $1 AND revoked_at IS NULL`,
+        [tokenHash],
+      );
+      return rowCount > 0;
+    },
+    async incrementChatRateLimit(accountAddress, windowStart) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `INSERT INTO concordium_chat_rate_limits (account_address, window_start, request_count)
+         VALUES ($1, $2, 1)
+         ON CONFLICT (account_address, window_start)
+         DO UPDATE SET request_count = concordium_chat_rate_limits.request_count + 1
+         RETURNING request_count`,
+        [accountAddress, windowStart],
+      );
+      return rows[0].request_count;
     },
     async createAgent(agent) {
       await ensureSchema();

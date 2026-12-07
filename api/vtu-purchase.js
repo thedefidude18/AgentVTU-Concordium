@@ -10,16 +10,7 @@ import {
   parsePaymentSignatureHeader,
   verifyAndSettleConcordiumPayment,
 } from "./_lib/x402-concordium.js";
-
-const SERVICE_CAPABILITY_MAP = {
-  airtime: "airtime_recharge",
-  data: "airtime_recharge",
-  electricity: "bill_payments",
-  cable: "bill_payments",
-  internet: "bill_payments",
-  betting: "bill_payments",
-  giftcard: "gift_cards",
-};
+import { SERVICE_CAPABILITY_MAP, SERVICE_PROVIDERS } from "./_lib/vtu-catalog.js";
 
 export function createVtuPurchaseService({
   store = getIdentityStore(),
@@ -49,6 +40,9 @@ export function createVtuPurchaseService({
       }
       if (!provider || typeof provider !== "string") {
         throw new HttpError(400, "PROVIDER_REQUIRED", "Select a service provider.");
+      }
+      if (!SERVICE_PROVIDERS[serviceId]?.includes(provider.trim())) {
+        throw new HttpError(400, "INVALID_PROVIDER", "Select a provider supported for this service.");
       }
       if (!recipient || typeof recipient !== "string" || recipient.trim().length < 3) {
         throw new HttpError(400, "RECIPIENT_REQUIRED", "Enter a valid recipient phone, meter, smartcard, or email.");

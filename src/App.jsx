@@ -21,5 +21,5 @@ export default function App() {
       </Suspense>
     );
   }
-  return <ProductExperience />;
+  return <ProductExperience initialPage={window.location.pathname.toLowerCase() === "/chat" ? "chat" : "overview"} />;
 }

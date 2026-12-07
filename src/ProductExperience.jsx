@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AccountAddress, AccountTransactionType, CcdAmount, ConcordiumGRPCWebClient, Transaction } from "@concordium/web-sdk";
 import concordiumBadge from "../concordiumbadge.svg";
 import AgentsLeaderboard from "./AgentsLeaderboard.jsx";
@@ -6,10 +6,13 @@ import ConcordiumAgentBadge from "./ConcordiumAgentBadge.jsx";
 import ConcordiumIdentityOnboarding from "./ConcordiumIdentityOnboarding.jsx";
 import { detectConcordiumWallet } from "./concordium-wallet.js";
 
+const ChatPage = lazy(() => import("./ChatPage.jsx"));
+
 const WALLET_SETUP_URL = "https://docs.concordium.com/en/mainnet/docs/browser-wallet/setup-browser-wallet.html";
 
 const navigation = [
   { id: "overview", label: "Overview", icon: "grid" },
+  { id: "chat", label: "Agentic Chat", icon: "chat" },
   { id: "recharge", label: "Recharge", icon: "phone" },
   { id: "agents", label: "Agents", icon: "award" },
   { id: "create-agent", label: "Create Agent", icon: "plus" },
@@ -97,6 +100,7 @@ function Icon({ name, size = 18 }) {
     phone: <><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M10 18.5h4" /></>,
     layers: <><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5M3 16l9 5 9-5" /></>,
     shield: <><path d="M12 3 20 6v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6z" /><path d="m9 12 2 2 4-4" /></>,
+    chat: <><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6a7.5 7.5 0 1 1 17-3.5Z" /><path d="M8 11h8M8 14h5" /></>,
     user: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" /></>,
     arrow: <><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></>,
     check: <path d="m5 12 4 4L19 6" />,
@@ -305,6 +309,7 @@ function RechargeConsole({
   providerRef,
   onConnect,
   navigate,
+  preferredAgentId,
 }) {
   const service = serviceOptions[serviceId] || serviceOptions.airtime;
   const selectedPlan = service.plans?.find((plan) => plan.price === Number(amount));
@@ -331,11 +336,12 @@ function RechargeConsole({
       .then((d) => {
         const list = Array.isArray(d.agents) ? d.agents : [];
         setAgents(list);
-        const firstActive = list.find((a) => a.verification_status === "ACTIVE") || list[0];
-        if (firstActive && !selectedAgentId) setSelectedAgentId(firstActive.id);
+        const preferred = list.find((a) => a.id === preferredAgentId && a.verification_status === "ACTIVE");
+        const firstActive = list.find((a) => a.verification_status === "ACTIVE");
+        if (preferred || firstActive) setSelectedAgentId((preferred || firstActive).id);
       })
       .catch(() => {});
-  }, [userId, selectedAgentId]);
+  }, [userId, preferredAgentId]);
 
   const activeAgents = agents.filter((a) => a.verification_status === "ACTIVE");
   const estimatedCcd = charge > 0 ? (charge / 100).toFixed(2) : "0.00";
@@ -826,16 +832,25 @@ function Profile({ wallet, onConnect, onNavigate }) {
   );
 }
 
-export default function ProductExperience() {
-  const [activePage, setActivePage] = useState("overview");
+export default function ProductExperience({ initialPage = "overview" }) {
+  const [activePage, setActivePage] = useState(initialPage);
   const [serviceId, setServiceId] = useState("airtime");
   const [provider, setProvider] = useState(serviceOptions.airtime.providers[0]);
   const [recipient, setRecipient] = useState("");
   const [amount, setAmount] = useState(500);
+  const [preferredAgentId, setPreferredAgentId] = useState("");
   const [wallet, setWallet] = useState({ status: "checking", account: "", error: "" });
   const providerRef = useRef(null);
   const listenersRef = useRef(null);
   const pageTitle = navigation.find((item) => item.id === activePage)?.label || "Overview";
+
+  useEffect(() => {
+    const handlePopState = () => {
+      setActivePage(window.location.pathname.toLowerCase() === "/chat" ? "chat" : "overview");
+    };
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, []);
 
   const updateWalletAccount = useCallback((account) => {
     setWallet({ status: account ? "connected" : "available", account: account || "", error: "" });
@@ -903,12 +918,20 @@ export default function ProductExperience() {
     }
   };
 
-  const navigate = (page) => setActivePage(page);
-  const openService = (id) => {
-    setServiceId(id);
-    setProvider(serviceOptions[id].providers[0]);
-    setAmount(serviceOptions[id].plans?.[0]?.price ?? serviceOptions[id].amounts[0]);
-    setRecipient("");
+  const navigate = (page) => {
+    setActivePage(page);
+    const nextPath = page === "chat" ? "/Chat" : "/";
+    if (window.location.pathname !== nextPath) {
+      window.history.pushState({ page }, "", nextPath);
+    }
+  };
+  const openService = (id, prefill = {}) => {
+    const service = serviceOptions[id] || serviceOptions.airtime;
+    setServiceId(serviceOptions[id] ? id : "airtime");
+    setProvider(service.providers.includes(prefill.provider) ? prefill.provider : service.providers[0]);
+    setAmount(prefill.amount ?? service.plans?.[0]?.price ?? service.amounts[0]);
+    setRecipient(prefill.recipient || "");
+    setPreferredAgentId(prefill.agentId || "");
     setActivePage("recharge");
   };
 
@@ -959,6 +982,11 @@ export default function ProductExperience() {
             </div>
           )}
           {activePage === "overview" && <Dashboard wallet={wallet} onConnect={connectWallet} navigate={navigate} openService={openService} />}
+          {activePage === "chat" && (
+            <Suspense fallback={<div className="product-wallet-alert" role="status">Loading Agentic Chat…</div>}>
+              <ChatPage wallet={wallet} providerRef={providerRef} onNavigate={navigate} onOpenService={openService} />
+            </Suspense>
+          )}
           {activePage === "recharge" && (
             <RechargeConsole
               serviceId={serviceId}
@@ -973,6 +1001,7 @@ export default function ProductExperience() {
               providerRef={providerRef}
               onConnect={connectWallet}
               navigate={navigate}
+              preferredAgentId={preferredAgentId}
             />
           )}
           {activePage === "agents" && (

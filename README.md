@@ -46,11 +46,25 @@ Use **Connect Concordium Wallet** to authorize the Concordium Wallet for Web bro
 
 This authorizes account access in the browser only. The agent onboarding flow separately requests a Concordium ID presentation and verifies the returned proof server-side. Wallet connection by itself does not prove a Concordium ID attribute.
 
-## Integrations being built
+## Agentic Chat and OpenRouter
 
-CCD payments, sponsored transactions, agent checkout, and service fulfillment are not connected yet. Their interface surfaces are intentionally disabled.
+The **Agentic Chat** page is available at `/Chat` and in the platform menu. Chat sign-in requires a Concordium Testnet wallet to sign a short-lived, origin-bound challenge. The server issues an HttpOnly session cookie; wallet connection alone does not authenticate Chat.
 
-The workspace includes a dashboard, service catalog, recharge forms, and profile/verification surfaces. Service details can be entered for preview, but checkout is disabled until a Concordium testnet payment and fulfillment flow is implemented. No service request or payment is submitted by these forms.
+Configure these server-side environment variables in Vercel:
+
+- `OPENROUTER_API_KEY` — required; keep the key on the server and never expose it through a `VITE_` variable.
+- `OPENROUTER_MODEL` — optional preferred model ID. Chat only offers models that OpenRouter reports as supporting tools; the UI also offers automatic and free-model selection.
+- `DATABASE_URL` — use the existing PostgreSQL database for persistent wallet sessions, challenges, and request limits. The in-memory store is intended for local tests, not reliable serverless authentication.
+
+Before sending a message, the user must opt in to sharing chat messages and relevant tool results with OpenRouter. Available tools read the signed-in owner's identity status, agents, Testnet balance, and recent order statuses, or verify a public badge. Commerce requests can only prepare a checkout draft after identity, ownership, active badge, capability, spending limit, and Registry card checks. A draft does not create an order or move funds; the owner must review the details in the existing checkout and approve the Concordium Wallet prompt.
+
+The Chat integration does not provide agent creation, swaps, transfers, sponsored transactions, gift-card quotations, or autonomous payment/fulfillment. Local `npm run dev` starts Vite's frontend only; the `/api` endpoints require the project's serverless runtime.
+
+## Payments and remaining integrations
+
+The Recharge checkout has a Concordium Testnet x402 payment path and a VTpass sandbox fulfillment adapter. Agentic Chat does not invoke that flow automatically; it only hands a draft to Recharge for the owner to review and submit. Token swaps, sponsored transactions, and autonomous agent-to-agent settlement are not connected.
+
+The workspace also includes a dashboard, service catalog, recharge forms, and profile/verification surfaces. No purchase is made from the Chat page itself.
 
 ## Checks
 
