@@ -132,7 +132,7 @@ export default function AgentsLeaderboard({ onOpenProfile, onOpenRegistry }) {
                     const avatarUrl = getDicebearAvatarUrl(agent.id || agent.name);
                     const registryUrl = agent.concordium_registry_token
                       ? `https://agent-registry-mcp.concordium.com/v1/badge-check/${agent.concordium_registry_token}`
-                      : "https://agent-registry.concordium.com/";
+                      : "https://testnet-agent-registry.concordium.com/";
                     return (
                       <tr key={agent.id} className={isMine ? "is-mine" : ""}>
                         <td>

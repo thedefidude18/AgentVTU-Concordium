@@ -2,7 +2,7 @@ import { useState } from "react";
 import concordiumBadge from "../concordiumbadge.svg";
 
 const BADGE_STORAGE_KEY = "agentvtu.concordiumTestnetBadge";
-const REGISTRY_URL = "https://agent-registry.concordium.com/";
+const REGISTRY_URL = "https://testnet-agent-registry.concordium.com/";
 const BADGE_DOCS_URL = "https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/mcp-service.html";
 
 function readSavedBadge() {
