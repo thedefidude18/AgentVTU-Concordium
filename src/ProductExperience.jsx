@@ -777,10 +777,10 @@ export default function ProductExperience() {
             />
           )}
           {activePage === "agents" && (
-            <>
-              <PageHeading eyebrow="CONCORDIUM TESTNET" title="Agents & Leaderboard" description="All accountable agents on the platform, ranked by verification status and authorized operations." />
-              <AgentsLeaderboard onOpenProfile={() => navigate("create-agent")} />
-            </>
+            <AgentsLeaderboard
+              onOpenProfile={() => navigate("create-agent")}
+              onOpenRegistry={() => navigate("registry")}
+            />
           )}
           {activePage === "create-agent" && (
             <>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import concordiumBadge from "../concordiumbadge.svg";
 
 const USER_ID_STORAGE_KEY = "agentvtu.userId";
 
@@ -10,7 +11,11 @@ function readUserId() {
   }
 }
 
-export default function AgentsLeaderboard({ onOpenProfile }) {
+function getDicebearAvatarUrl(seed) {
+  return `https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(seed || "AgentVTU")}`;
+}
+
+export default function AgentsLeaderboard({ onOpenProfile, onOpenRegistry }) {
   const [agents, setAgents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -55,7 +60,7 @@ export default function AgentsLeaderboard({ onOpenProfile }) {
   const rankClass = (index) => (index === 0 ? "top-1" : index === 1 ? "top-2" : index === 2 ? "top-3" : "");
 
   return (
-    <section className="product-section">
+    <section className="product-section" style={{ marginTop: 0 }}>
       <article className="product-panel leaderboard-shell">
         <div className="leaderboard-toolbar">
           <div className="leaderboard-search">
@@ -81,6 +86,11 @@ export default function AgentsLeaderboard({ onOpenProfile }) {
             <button type="button" className={`leaderboard-tab${filter === "mine" ? " active" : ""}`} onClick={() => setFilter("mine")}>
               My Agents
             </button>
+            {onOpenRegistry && (
+              <button type="button" className="leaderboard-tab" onClick={onOpenRegistry}>
+                Registry
+              </button>
+            )}
             <button type="button" className="product-outline-button" onClick={loadLeaderboard} disabled={loading}>
               {loading ? "Refreshing…" : "Refresh"}
             </button>
@@ -109,6 +119,7 @@ export default function AgentsLeaderboard({ onOpenProfile }) {
                     <th>Badge Token</th>
                     <th>Status</th>
                     <th>Verified Ops</th>
+                    <th>Registry</th>
                     <th>Card</th>
                   </tr>
                 </thead>
@@ -118,7 +129,10 @@ export default function AgentsLeaderboard({ onOpenProfile }) {
                     const shortOwner = agent.concordium_account
                       ? `${agent.concordium_account.slice(0, 8)}…${agent.concordium_account.slice(-6)}`
                       : "Unlinked";
-                    const initial = String(agent.name || "A").trim().charAt(0).toUpperCase();
+                    const avatarUrl = getDicebearAvatarUrl(agent.id || agent.name);
+                    const registryUrl = agent.concordium_registry_token
+                      ? `https://agent-registry-mcp.concordium.com/v1/badge-check/${agent.concordium_registry_token}`
+                      : "https://agent-registry.concordium.com/";
                     return (
                       <tr key={agent.id} className={isMine ? "is-mine" : ""}>
                         <td>
@@ -126,16 +140,23 @@ export default function AgentsLeaderboard({ onOpenProfile }) {
                         </td>
                         <td>
                           <div className="leaderboard-agent-cell">
-                            <span className="leaderboard-avatar">{initial}</span>
+                            <img className="leaderboard-avatar" src={avatarUrl} alt={agent.name} />
                             <div>
                               <div className="leaderboard-agent-name">
                                 <strong>{agent.name}</strong>
                                 {agent.verification_status === "ACTIVE" && (
-                                  <span className="leaderboard-verified-dot" title="Verified by Concordium">✓</span>
+                                  <img
+                                    className="leaderboard-verified-badge"
+                                    src={concordiumBadge}
+                                    alt="Verified by Concordium"
+                                    title="Verified by Concordium"
+                                  />
                                 )}
                                 {isMine && <span className="leaderboard-mine-tag">YOU</span>}
                               </div>
-                              <div className="leaderboard-sub">{agent.purpose}</div>
+                              {agent.purpose && agent.purpose !== "platform-verifier" && (
+                                <div className="leaderboard-sub">{agent.purpose}</div>
+                              )}
                             </div>
                           </div>
                         </td>
@@ -147,6 +168,11 @@ export default function AgentsLeaderboard({ onOpenProfile }) {
                           </span>
                         </td>
                         <td><strong>{agent.authorized_ops ?? 0}</strong></td>
+                        <td>
+                          <a className="product-outline-button" href={registryUrl} target="_blank" rel="noreferrer">
+                            Registry
+                          </a>
+                        </td>
                         <td>
                           <a className="product-outline-button" href={agent.agent_card_url} target="_blank" rel="noreferrer">
                             Agent Card
@@ -162,21 +188,27 @@ export default function AgentsLeaderboard({ onOpenProfile }) {
             <div className="leaderboard-mobile-list">
               {filteredAgents.map((agent, index) => {
                 const isMine = currentUserId && agent.user_id === currentUserId;
-                const initial = String(agent.name || "A").trim().charAt(0).toUpperCase();
+                const avatarUrl = getDicebearAvatarUrl(agent.id || agent.name);
                 return (
                   <div key={agent.id} className={`leaderboard-mobile-row${isMine ? " is-mine" : ""}`}>
                     <div className="leaderboard-mobile-left">
                       <span className={`leaderboard-rank ${rankClass(index)}`}>{index + 1}</span>
-                      <span className="leaderboard-avatar">{initial}</span>
+                      <img className="leaderboard-avatar" src={avatarUrl} alt={agent.name} />
                       <div>
                         <div className="leaderboard-agent-name">
                           <strong>{agent.name}</strong>
                           {agent.verification_status === "ACTIVE" && (
-                            <span className="leaderboard-verified-dot">✓</span>
+                            <img
+                              className="leaderboard-verified-badge"
+                              src={concordiumBadge}
+                              alt="Verified by Concordium"
+                            />
                           )}
                           {isMine && <span className="leaderboard-mine-tag">YOU</span>}
                         </div>
-                        <div className="leaderboard-sub">{agent.purpose}</div>
+                        {agent.purpose && agent.purpose !== "platform-verifier" && (
+                          <div className="leaderboard-sub">{agent.purpose}</div>
+                        )}
                       </div>
                     </div>
                     <div className="leaderboard-mobile-right">
