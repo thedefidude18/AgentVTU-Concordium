@@ -1,0 +1,525 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import concordiumBadge from "../concordiumbadge.svg";
+import ConcordiumAgentBadge from "./ConcordiumAgentBadge.jsx";
+import { detectConcordiumWallet } from "./concordium-wallet.js";
+
+const WALLET_SETUP_URL = "https://docs.concordium.com/en/mainnet/docs/browser-wallet/setup-browser-wallet.html";
+
+const navigation = [
+  { id: "overview", label: "Overview", icon: "grid" },
+  { id: "recharge", label: "Recharge", icon: "phone" },
+  { id: "services", label: "Services", icon: "layers" },
+  { id: "registry", label: "Agent Registry", icon: "shield" },
+  { id: "profile", label: "Profile", icon: "user" },
+];
+
+const serviceOptions = {
+  airtime: {
+    label: "Airtime",
+    description: "Top up a mobile number",
+    providerLabel: "Mobile network",
+    providers: ["MTN", "Airtel", "Glo", "9mobile"],
+    recipientLabel: "Phone number",
+    recipientPlaceholder: "0803 123 4567",
+    amounts: [50, 100, 200, 500, 1000, 2000],
+  },
+  data: {
+    label: "Data",
+    description: "Choose a data bundle",
+    providerLabel: "Mobile network",
+    providers: ["MTN", "Airtel", "Glo", "9mobile"],
+    recipientLabel: "Phone number",
+    recipientPlaceholder: "0803 123 4567",
+    plans: [
+      { label: "500 MB", price: 150 },
+      { label: "1 GB", price: 300 },
+      { label: "2 GB", price: 550 },
+      { label: "5 GB", price: 1300 },
+      { label: "10 GB", price: 2500 },
+    ],
+  },
+  electricity: {
+    label: "Electricity",
+    description: "Pay a prepaid or postpaid bill",
+    providerLabel: "Electricity provider",
+    providers: ["AEDC", "Eko Electric", "Ikeja Electric", "IBEDC"],
+    recipientLabel: "Meter number",
+    recipientPlaceholder: "Enter meter number",
+    amounts: [500, 1000, 2000, 5000, 10000],
+  },
+  betting: {
+    label: "Betting",
+    description: "Fund a betting wallet",
+    providerLabel: "Betting platform",
+    providers: ["Bet9ja", "SportyBet", "BetKing", "1xBet"],
+    recipientLabel: "Account ID",
+    recipientPlaceholder: "Enter account ID",
+    amounts: [500, 1000, 2000, 5000, 10000],
+  },
+  cable: {
+    label: "Cable TV",
+    description: "Renew a TV subscription",
+    providerLabel: "TV provider",
+    providers: ["DStv", "GOtv", "StarTimes"],
+    recipientLabel: "Smartcard number",
+    recipientPlaceholder: "Enter smartcard number",
+    amounts: [1000, 2000, 5000, 10000],
+  },
+  internet: {
+    label: "Internet",
+    description: "Pay an internet subscription",
+    providerLabel: "Internet provider",
+    providers: ["Smile", "Spectranet", "FibreOne"],
+    recipientLabel: "Account number",
+    recipientPlaceholder: "Enter account number",
+    amounts: [1000, 2000, 5000, 10000],
+  },
+};
+
+const formatNaira = (amount) => new Intl.NumberFormat("en-NG", { maximumFractionDigits: 0 }).format(amount);
+
+function Icon({ name, size = 18 }) {
+  const paths = {
+    grid: <><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></>,
+    phone: <><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M10 18.5h4" /></>,
+    layers: <><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5M3 16l9 5 9-5" /></>,
+    shield: <><path d="M12 3 20 6v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6z" /><path d="m9 12 2 2 4-4" /></>,
+    user: <><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" /></>,
+    arrow: <><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></>,
+    check: <path d="m5 12 4 4L19 6" />,
+    wallet: <><path d="M4 6.5h15a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2h13" /><path d="M16 13h5" /><circle cx="16" cy="13" r=".5" /></>,
+    clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></>,
+  };
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      {paths[name] || paths.grid}
+    </svg>
+  );
+}
+
+function PageHeading({ eyebrow, title, description, action }) {
+  return (
+    <header className="product-page-heading">
+      <div>
+        <span className="product-eyebrow">{eyebrow}</span>
+        <h1>{title}</h1>
+        <p>{description}</p>
+      </div>
+      {action}
+    </header>
+  );
+}
+
+function ConcordiumWalletButton({ wallet, onConnect, compact = false }) {
+  if (wallet.account) {
+    const shortAccount = `${wallet.account.slice(0, 8)}…${wallet.account.slice(-6)}`;
+    return (
+      <span className={`product-account-pill${compact ? " compact" : ""}`} title={wallet.account}>
+        <img src={concordiumBadge} alt="" />
+        <span><strong>Wallet connected</strong><small>{shortAccount}</small></span>
+      </span>
+    );
+  }
+
+  return (
+    <button className="product-primary-button" type="button" onClick={onConnect} disabled={wallet.status === "checking" || wallet.status === "connecting"}>
+      {wallet.status === "connecting" ? "Connecting…" : "Connect Concordium Wallet"}
+    </button>
+  );
+}
+
+function Dashboard({ wallet, onConnect, navigate, openService }) {
+  const account = wallet.account ? `${wallet.account.slice(0, 12)}…${wallet.account.slice(-8)}` : "Connect your Concordium Web Wallet";
+  return (
+    <>
+      <PageHeading
+        eyebrow="AGENTVTU WORKSPACE"
+        title="Your account at a glance"
+        description="Manage services, view your Concordium connection, and check agent verification."
+        action={<span className="product-network-pill"><i /> Concordium testnet</span>}
+      />
+
+      <section className="product-dashboard-grid" aria-label="Account overview">
+        <article className="product-wallet-card">
+          <div className="product-card-topline"><span>CONCORDIUM WALLET</span><img src={concordiumBadge} alt="" /></div>
+          <div className="product-wallet-value">{wallet.account ? "Connected" : "Not connected"}</div>
+          <div className="product-wallet-address">{account}</div>
+          <div className="product-wallet-actions">
+            {wallet.account
+              ? <button type="button" className="product-wallet-secondary" onClick={() => navigate("profile")}>View profile <Icon name="arrow" size={15} /></button>
+              : <button type="button" className="product-wallet-secondary" onClick={onConnect}>Connect wallet <Icon name="arrow" size={15} /></button>}
+            <button type="button" className="product-wallet-quiet" onClick={() => navigate("recharge")}>Open recharge</button>
+          </div>
+          <span className="product-wallet-footnote">Account access only · payments are paused</span>
+        </article>
+
+        <article className="product-spend-card">
+          <div className="product-card-title"><span className="product-card-icon"><Icon name="shield" /></span><span>Daily service limit</span></div>
+          <div className="product-spend-amount">₦0 <small>of ₦5,000</small></div>
+          <div className="product-progress"><span style={{ width: "0%" }} /></div>
+          <div className="product-spend-caption"><span>No purchases recorded</span><span>₦5,000 available</span></div>
+          <p>Transactions will appear here when Concordium testnet payments are available.</p>
+        </article>
+      </section>
+
+      <section className="product-section">
+        <div className="product-section-heading">
+          <div><span className="product-eyebrow">QUICK ACTIONS</span><h2>What would you like to do?</h2></div>
+          <button type="button" className="product-text-button" onClick={() => navigate("services")}>All services <Icon name="arrow" size={15} /></button>
+        </div>
+        <div className="product-quick-grid">
+          {["airtime", "data", "electricity", "cable"].map((id) => {
+            const service = serviceOptions[id];
+            return (
+              <button type="button" className="product-quick-card" key={id} onClick={() => openService(id)}>
+                <span className={`product-quick-icon ${id}`}><Icon name={id === "airtime" ? "phone" : id === "electricity" ? "shield" : "layers"} /></span>
+                <span><strong>{service.label}</strong><small>{service.description}</small></span>
+                <Icon name="arrow" size={16} />
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="product-dashboard-lower">
+        <article className="product-panel">
+          <div className="product-section-heading">
+            <div><span className="product-eyebrow">RECENT ACTIVITY</span><h2>Your transactions</h2></div>
+            <span className="product-empty-status"><Icon name="clock" size={14} /> No activity yet</span>
+          </div>
+          <div className="product-empty-state">
+            <span className="product-empty-icon"><Icon name="clock" size={21} /></span>
+            <strong>Nothing to show yet</strong>
+            <p>Completed services and account activity will appear here.</p>
+          </div>
+        </article>
+
+        <article className="product-panel product-integration-panel">
+          <div className="product-section-heading">
+            <div><span className="product-eyebrow">CONCORDIUM</span><h2>Agent accountability</h2></div>
+            <img src={concordiumBadge} alt="" />
+          </div>
+          <div className="product-integration-row">
+            <span className="product-integration-mark"><Icon name="shield" size={16} /></span>
+            <span><strong>Agent Registry</strong><small>Testnet badge verification available</small></span>
+            <button type="button" aria-label="Open Agent Registry" onClick={() => navigate("registry")}><Icon name="arrow" size={16} /></button>
+          </div>
+          <div className="product-integration-row pending">
+            <span className="product-integration-mark"><Icon name="user" size={16} /></span>
+            <span><strong>Concordium ID</strong><small>Identity proof flow is not connected yet</small></span>
+            <span className="product-pending-tag">IN PROGRESS</span>
+          </div>
+        </article>
+      </section>
+    </>
+  );
+}
+
+function RechargeConsole({ serviceId, setServiceId, provider, setProvider, recipient, setRecipient, amount, setAmount }) {
+  const service = serviceOptions[serviceId] || serviceOptions.airtime;
+  const selectedPlan = service.plans?.find((plan) => plan.price === Number(amount));
+  const charge = selectedPlan?.price ?? Number(amount || 0);
+
+  return (
+    <>
+      <PageHeading
+        eyebrow="AGENTVTU SERVICES"
+        title="Recharge and bill payments"
+        description="Choose a service and enter the details. Checkout will be enabled once Concordium testnet payments are connected."
+        action={<span className="product-paused-pill"><span /> Checkout paused</span>}
+      />
+
+      <div className="product-service-tabs" role="group" aria-label="Select service">
+        {Object.entries(serviceOptions).map(([id, item]) => (
+          <button type="button" aria-pressed={serviceId === id} className={serviceId === id ? "active" : ""} key={id} onClick={() => { setServiceId(id); setProvider(serviceOptions[id].providers[0]); setAmount(serviceOptions[id].plans?.[0]?.price ?? serviceOptions[id].amounts[0]); setRecipient(""); }}>
+            <span className="product-tab-icon"><Icon name={id === "airtime" ? "phone" : id === "electricity" ? "shield" : "layers"} size={16} /></span>
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="product-recharge-layout">
+        <section className="product-panel product-recharge-panel">
+          <div className="product-form-heading">
+            <span className="product-form-icon"><Icon name={serviceId === "airtime" ? "phone" : serviceId === "electricity" ? "shield" : "layers"} size={20} /></span>
+            <div><h2>{service.label}</h2><p>{service.description}</p></div>
+          </div>
+
+          <label className="product-field">
+            <span>{service.providerLabel}</span>
+            <select value={provider} onChange={(event) => setProvider(event.target.value)}>
+              {service.providers.map((option) => <option key={option} value={option}>{option}</option>)}
+            </select>
+          </label>
+
+          <label className="product-field">
+            <span>{service.recipientLabel}</span>
+            <input
+              type={serviceId === "airtime" || serviceId === "data" ? "tel" : "text"}
+              inputMode={serviceId === "airtime" || serviceId === "data" ? "numeric" : undefined}
+              maxLength={serviceId === "airtime" || serviceId === "data" ? 11 : 40}
+              value={recipient}
+              onChange={(event) => setRecipient(serviceId === "airtime" || serviceId === "data" ? event.target.value.replace(/\D/g, "").slice(0, 11) : event.target.value.slice(0, 40))}
+              placeholder={service.recipientPlaceholder}
+            />
+            {(serviceId === "airtime" || serviceId === "data") && <small className="product-field-hint">Enter the number you want to recharge.</small>}
+          </label>
+
+          <div className="product-field">
+            <span>{service.plans ? "Choose a bundle" : "Choose an amount"}</span>
+            <div className={service.plans ? "product-plan-grid" : "product-amount-grid"}>
+              {(service.plans || service.amounts.map((value) => ({ label: `₦${formatNaira(value)}`, price: value }))).map((option) => (
+                <button type="button" key={option.price} className={Number(amount) === option.price ? "selected" : ""} aria-pressed={Number(amount) === option.price} onClick={() => setAmount(option.price)}>
+                  <strong>{option.label}</strong>
+                  {service.plans && <small>₦{formatNaira(option.price)}</small>}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <label className="product-field product-custom-amount">
+            <span>Or enter a custom amount</span>
+            <div><span>₦</span><input type="number" min="50" max="50000" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Enter amount" /></div>
+          </label>
+
+          <div className="product-checkout-notice" role="status">
+            <span><Icon name="shield" size={18} /></span>
+            <p><strong>Checkout is temporarily paused</strong><small>Payments are not available until this service is connected to Concordium testnet.</small></p>
+          </div>
+          <button className="product-checkout-button" type="button" disabled>
+            {charge > 0 ? `Continue · ₦${formatNaira(charge)}` : "Enter an amount"}
+            <Icon name="arrow" size={16} />
+          </button>
+          <p className="product-checkout-footnote">Your details stay on this page. No payment or service order is sent.</p>
+        </section>
+
+        <aside className="product-recharge-aside">
+          <article className="product-panel product-order-summary">
+            <span className="product-eyebrow">ORDER SUMMARY</span>
+            <h3>Review your selection</h3>
+            <div><span>Service</span><strong>{service.label}</strong></div>
+            <div><span>Provider</span><strong>{provider}</strong></div>
+            <div><span>Recipient</span><strong>{recipient || "Not entered"}</strong></div>
+            <div className="total"><span>Amount</span><strong>₦{formatNaira(charge)}</strong></div>
+          </article>
+          <article className="product-panel product-security-note">
+            <span className="product-security-icon"><Icon name="shield" size={17} /></span>
+            <strong>Concordium testnet mode</strong>
+            <p>This recharge form is a preview. It does not collect payment details or submit transactions.</p>
+            <span className="product-network-caption"><i /> Concordium testnet</span>
+          </article>
+        </aside>
+      </div>
+    </>
+  );
+}
+
+function ServiceCatalog({ openService }) {
+  return (
+    <>
+      <PageHeading eyebrow="AGENTVTU SERVICES" title="Services" description="Browse available service forms. Checkout remains paused until Concordium testnet payments are integrated." />
+      <div className="product-catalog-grid">
+        {Object.entries(serviceOptions).map(([id, item]) => (
+          <article className="product-catalog-card" key={id}>
+            <span className={`product-catalog-icon ${id}`}><Icon name={id === "airtime" ? "phone" : id === "electricity" ? "shield" : "layers"} size={20} /></span>
+            <span className="product-catalog-status">FORM AVAILABLE · CHECKOUT PAUSED</span>
+            <h2>{item.label}</h2>
+            <p>{item.description}</p>
+            <button type="button" className="product-outline-button" onClick={() => openService(id)}>Open form <Icon name="arrow" size={15} /></button>
+          </article>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function Profile({ wallet, onConnect, walletStatus }) {
+  const shortAccount = wallet.account ? `${wallet.account.slice(0, 12)}…${wallet.account.slice(-8)}` : "";
+  return (
+    <>
+      <PageHeading eyebrow="ACCOUNT SETTINGS" title="Profile and verification" description="Manage this browser’s Concordium wallet access and check your agent’s testnet registry badge." />
+      <section className="product-profile-grid">
+        <article className="product-panel product-profile-card">
+          <div className="product-profile-identity">
+            <img src={concordiumBadge} alt="" />
+            <div><span className="product-eyebrow">AGENTVTU ACCOUNT</span><h2>{wallet.account ? "Concordium wallet connected" : "Wallet not connected"}</h2><p>{wallet.account ? "This browser is authorized to view the selected account." : "Connect your Concordium Web Wallet to view the selected account."}</p></div>
+          </div>
+          <div className="product-profile-row"><span>Network</span><strong><i /> Concordium testnet</strong></div>
+          <div className="product-profile-row"><span>Concordium account</span><strong className="product-account-address">{shortAccount || "Not connected"}</strong></div>
+          <div className="product-profile-actions"><ConcordiumWalletButton wallet={wallet} onConnect={onConnect} /></div>
+          {walletStatus === "unavailable" && <a className="product-setup-link" href={WALLET_SETUP_URL} target="_blank" rel="noreferrer">Browser wallet setup guide <Icon name="arrow" size={13} /></a>}
+          <p className="product-account-disclaimer">This only grants browser account access. It does not create a backend sign-in session or prove a Concordium ID attribute.</p>
+        </article>
+
+        <article className="product-panel product-identity-card">
+          <span className="product-identity-symbol"><Icon name="user" size={20} /></span>
+          <span className="product-eyebrow">CONCORDIUM ID</span>
+          <h2>Private identity checks</h2>
+          <p>Verify & Access is planned for a future integration. No identity attribute or personal document is requested or stored here.</p>
+          <span className="product-coming-soon">INTEGRATION IN PROGRESS</span>
+        </article>
+      </section>
+      <section className="product-section">
+        <div className="product-section-heading">
+          <div><span className="product-eyebrow">AGENT ACCOUNTABILITY</span><h2>Agent Registry badge</h2></div>
+        </div>
+        <ConcordiumAgentBadge />
+      </section>
+    </>
+  );
+}
+
+export default function ProductExperience() {
+  const [activePage, setActivePage] = useState("overview");
+  const [serviceId, setServiceId] = useState("airtime");
+  const [provider, setProvider] = useState(serviceOptions.airtime.providers[0]);
+  const [recipient, setRecipient] = useState("");
+  const [amount, setAmount] = useState(500);
+  const [wallet, setWallet] = useState({ status: "checking", account: "", error: "" });
+  const providerRef = useRef(null);
+  const listenersRef = useRef(null);
+  const pageTitle = navigation.find((item) => item.id === activePage)?.label || "Overview";
+
+  const updateWalletAccount = useCallback((account) => {
+    setWallet({ status: account ? "connected" : "available", account: account || "", error: "" });
+  }, []);
+
+  const attachWalletListeners = useCallback((providerApi) => {
+    if (listenersRef.current?.provider === providerApi) return;
+    if (listenersRef.current) {
+      const { provider: previous, onAccountChanged, onAccountDisconnected } = listenersRef.current;
+      previous.removeListener?.("accountChanged", onAccountChanged);
+      previous.removeListener?.("accountDisconnected", onAccountDisconnected);
+    }
+
+    const onAccountChanged = (account) => updateWalletAccount(account);
+    const onAccountDisconnected = () => updateWalletAccount("");
+    providerApi.on?.("accountChanged", onAccountChanged);
+    providerApi.on?.("accountDisconnected", onAccountDisconnected);
+    listenersRef.current = { provider: providerApi, onAccountChanged, onAccountDisconnected };
+    providerRef.current = providerApi;
+  }, [updateWalletAccount]);
+
+  useEffect(() => {
+    let active = true;
+    detectConcordiumWallet(1200)
+      .then(async (providerApi) => {
+        if (!active) return;
+        attachWalletListeners(providerApi);
+        const account = await providerApi.getMostRecentlySelectedAccount?.();
+        if (active) updateWalletAccount(account);
+      })
+      .catch(() => {
+        if (active) setWallet({ status: "unavailable", account: "", error: "" });
+      });
+
+    return () => {
+      active = false;
+      const listeners = listenersRef.current;
+      if (!listeners) return;
+      listeners.provider.removeListener?.("accountChanged", listeners.onAccountChanged);
+      listeners.provider.removeListener?.("accountDisconnected", listeners.onAccountDisconnected);
+      listenersRef.current = null;
+    };
+  }, [attachWalletListeners, updateWalletAccount]);
+
+  const connectWallet = async () => {
+    setWallet((current) => ({ ...current, status: "connecting", error: "" }));
+    try {
+      const providerApi = providerRef.current || await detectConcordiumWallet();
+      if (typeof providerApi.requestAccounts !== "function") {
+        throw new Error("This Concordium Wallet version does not support account authorization. Update the browser extension and try again.");
+      }
+      attachWalletListeners(providerApi);
+      const accounts = await providerApi.requestAccounts();
+      const account = Array.isArray(accounts) ? accounts[0] : "";
+      if (!account) throw new Error("No Concordium account was authorized.");
+      updateWalletAccount(account);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not connect to Concordium Wallet.";
+      const unavailable = message.includes("was not detected");
+      setWallet((current) => ({
+        ...current,
+        status: current.account ? "connected" : unavailable ? "unavailable" : "available",
+        error: message,
+      }));
+    }
+  };
+
+  const navigate = (page) => setActivePage(page);
+  const openService = (id) => {
+    setServiceId(id);
+    setProvider(serviceOptions[id].providers[0]);
+    setAmount(serviceOptions[id].plans?.[0]?.price ?? serviceOptions[id].amounts[0]);
+    setRecipient("");
+    setActivePage("recharge");
+  };
+
+  return (
+    <div className="product-app">
+      <aside className="product-sidebar">
+        <button type="button" className="product-brand" onClick={() => navigate("overview")} aria-label="AgentVTU overview">
+          <img src={concordiumBadge} alt="" />
+          <span><strong>AgentVTU</strong><small>Concordium platform</small></span>
+        </button>
+        <div className="product-nav-heading">WORKSPACE</div>
+        <nav className="product-navigation" aria-label="Main navigation">
+          {navigation.map((item) => (
+            <button type="button" key={item.id} className={activePage === item.id ? "active" : ""} aria-current={activePage === item.id ? "page" : undefined} onClick={() => navigate(item.id)}>
+              <Icon name={item.icon} size={18} /><span>{item.label}</span>
+              {item.id === "registry" && <span className="product-nav-live" />}
+            </button>
+          ))}
+        </nav>
+        <div className="product-sidebar-spacer" />
+        <div className="product-sidebar-network">
+          <span className="product-network-caption"><i /> NETWORK</span>
+          <strong>Concordium testnet</strong>
+          <small>{wallet.account ? "Wallet connected" : "Payments paused"}</small>
+        </div>
+        <button type="button" className="product-sidebar-profile" onClick={() => navigate("profile")}>
+          <span className="product-mini-avatar"><img src={concordiumBadge} alt="" /></span>
+          <span><strong>{wallet.account ? "Concordium user" : "Your profile"}</strong><small>{wallet.account ? "Account connected" : "Set up your wallet"}</small></span>
+          <Icon name="arrow" size={14} />
+        </button>
+      </aside>
+
+      <div className="product-main">
+        <header className="product-topbar">
+          <div className="product-breadcrumb"><span>Workspace</span><b>/</b><strong>{pageTitle}</strong></div>
+          <div className="product-topbar-actions">
+            <span className="product-topbar-network"><i /> Testnet</span>
+            <ConcordiumWalletButton wallet={wallet} onConnect={connectWallet} compact />
+          </div>
+        </header>
+
+        <nav className="product-mobile-nav" aria-label="Mobile navigation">
+          {navigation.map((item) => (
+            <button type="button" key={item.id} className={activePage === item.id ? "active" : ""} aria-label={item.label} aria-current={activePage === item.id ? "page" : undefined} onClick={() => navigate(item.id)}>
+              <Icon name={item.icon} size={18} /><span>{item.id === "registry" ? "Registry" : item.label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <main className="product-content">
+          {wallet.error && (
+            <div className="product-wallet-alert" role="alert">
+              <span>{wallet.error}</span>
+              {wallet.status === "unavailable" && <a href={WALLET_SETUP_URL} target="_blank" rel="noreferrer">Setup guide</a>}
+            </div>
+          )}
+          {activePage === "overview" && <Dashboard wallet={wallet} onConnect={connectWallet} navigate={navigate} openService={openService} />}
+          {activePage === "recharge" && <RechargeConsole serviceId={serviceId} setServiceId={setServiceId} provider={provider} setProvider={setProvider} recipient={recipient} setRecipient={setRecipient} amount={amount} setAmount={setAmount} />}
+          {activePage === "services" && <ServiceCatalog openService={openService} />}
+          {activePage === "profile" && <Profile wallet={wallet} onConnect={connectWallet} walletStatus={wallet.status} />}
+          {activePage === "registry" && (
+            <>
+              <PageHeading eyebrow="CONCORDIUM TESTNET" title="Agent Registry" description="Verify a testnet agent badge and check its registry status and Agent Card integrity." />
+              <ConcordiumAgentBadge />
+            </>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}

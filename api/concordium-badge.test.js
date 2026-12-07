@@ -1,0 +1,83 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  lookupTestnetConcordiumBadge,
+  normalizeConcordiumBadgeCheck,
+  parseConcordiumBadgeAddress,
+} from "./concordium-badge.js";
+
+const badgeAddress = "Mf22soLh1NuZYFgBK8iSs";
+const validPayload = {
+  token_id: 484,
+  token_address: badgeAddress,
+  network: "testnet",
+  queried_network: "testnet",
+  badge_valid: true,
+  on_chain: { owner_account: "4DDvjwdcLmTy1Ar9FCKKPMiABrS261TvyXJGr4n4ypuuogXeFF", status: "Active" },
+  checks: {
+    on_chain_agent_found: true,
+    status_active: true,
+    has_agent_uri: true,
+    card_fetched: true,
+    hash_matches_on_chain: true,
+    badge_present: true,
+    badge_well_formed: true,
+    token_address_matches: true,
+    owner_matches: true,
+    chain_matches: true,
+    contracts_match: true,
+  },
+  issues: [],
+};
+
+test("validates an active testnet badge and its anchored card", () => {
+  const result = normalizeConcordiumBadgeCheck(validPayload, badgeAddress);
+  assert.equal(result.verified, true);
+  assert.equal(result.network, "testnet");
+  assert.equal(result.checks.cardIntegrity, true);
+});
+
+test("does not accept a valid mainnet badge when queried against testnet", () => {
+  const result = normalizeConcordiumBadgeCheck({
+    ...validPayload,
+    network: "mainnet",
+    queried_network: "testnet",
+  }, badgeAddress);
+  assert.equal(result.verified, false);
+  assert.equal(result.network, "mainnet");
+  assert.equal(result.checks.testnetContracts, false);
+});
+
+test("does not accept a badge with an inactive agent or mismatched card", () => {
+  const inactive = normalizeConcordiumBadgeCheck({
+    ...validPayload,
+    on_chain: { ...validPayload.on_chain, status: "Revoked" },
+  }, badgeAddress);
+  const mismatchedCard = normalizeConcordiumBadgeCheck({
+    ...validPayload,
+    checks: { ...validPayload.checks, hash_matches_on_chain: false },
+  }, badgeAddress);
+  assert.equal(inactive.verified, false);
+  assert.equal(mismatchedCard.verified, false);
+  assert.equal(mismatchedCard.checks.cardIntegrity, false);
+});
+
+test("rejects malformed or unexpected badge addresses and service responses", async () => {
+  assert.equal(parseConcordiumBadgeAddress(badgeAddress), badgeAddress);
+  assert.throws(() => parseConcordiumBadgeAddress("https://example.com"), /Base58/);
+  assert.throws(() => normalizeConcordiumBadgeCheck(validPayload, "differentBadge"), /invalid badge verification response/i);
+  assert.throws(() => normalizeConcordiumBadgeCheck({ agents: [] }, badgeAddress), /not a Concordium account address/i);
+});
+
+test("queries only the official registry's testnet badge endpoint", async () => {
+  let requestedUrl = "";
+  const result = await lookupTestnetConcordiumBadge(badgeAddress, async (url) => {
+    requestedUrl = url;
+    return new Response(JSON.stringify(validPayload), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+  assert.equal(requestedUrl, `https://agent-registry-mcp.concordium.com/v1/check-badge/${badgeAddress}?network=testnet`);
+  assert.equal(result.verified, true);
+});
