@@ -1,7 +1,7 @@
 {
   "name": "AgentVTU",
   "description": "Concordium-first agent accountability platform. Public service catalog and read-only Concordium testnet agent badge verification. Service purchases and agent-to-agent tasks are not currently available.",
-  "url": "https://agentvtu-beta.vercel.app/.well-known/agent-card.json",
+  "url": "https://concordiumagentvtu.vercel.app/.well-known/agent-card.json",
   "version": "1.0.0",
   "defaultInputModes": [
     "text/markdown",
@@ -46,7 +46,7 @@
   },
   "provider": {
     "organization": "AgentVTU",
-    "url": "https://agentvtu-beta.vercel.app"
+    "url": "https://concordiumagentvtu.vercel.app"
   },
   "documentationUrl": "https://github.com/thedefidude18/AgentVTU-Concordium",
   "registrations": [
