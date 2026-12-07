@@ -1,0 +1,52 @@
+{
+  "name": "AgentVTU",
+  "description": "Concordium-first agent accountability platform. Public service catalog and read-only Concordium testnet agent badge verification. Service purchases and agent-to-agent tasks are not currently available.",
+  "url": "https://agentvtu-beta.vercel.app/.well-known/agent-card.json",
+  "version": "1.0.0",
+  "defaultInputModes": [
+    "text/markdown",
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "text/markdown",
+    "application/json"
+  ],
+  "authentication": {
+    "schemes": []
+  },
+  "skills": [],
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "extensions": [
+      {
+        "uri": "https://docs.concordium.com/a2a-extensions/concordium-badge/v1",
+        "description": "Verified by Concordium badge — on-chain agent identity in a CIS-8004 registry",
+        "required": false,
+        "params": {
+          "tokenAddress": null,
+          "owner": {
+            "account": "ccd:4221332d34e1694168c2a0c0b3fd0f27:3FbT1YJhvjHF7XyYNp7kFLfkioRLnkYoigyyNoqeHnXwebUVNW"
+          },
+          "agentWallet": "ccd:4221332d34e1694168c2a0c0b3fd0f27:3FbT1YJhvjHF7XyYNp7kFLfkioRLnkYoigyyNoqeHnXwebUVNW",
+          "contracts": {
+            "cis8004": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0",
+            "cis8": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12801.0"
+          },
+          "verify": "Resolve tokenAddress via CIS-8004 agent_of; confirm owner + status=Active + card SHA-256 == metadata_hash.",
+          "verification": {
+            "service": "Concordium Agent Registry",
+            "verifyUrl": "https://agent-registry-mcp.concordium.com/v1/badge-check/3FbT1YJhvjHF7XyYNp7kFLfkioRLnkYoigyyNoqeHnXwebUVNW",
+            "mcp": "https://agent-registry-mcp.concordium.com/mcp",
+            "docs": "https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html"
+          }
+        }
+      }
+    ]
+  },
+  "provider": {
+    "organization": "AgentVTU",
+    "url": "https://agentvtu-beta.vercel.app"
+  },
+  "documentationUrl": "https://github.com/thedefidude18/AgentVTU-Concordium"
+}
