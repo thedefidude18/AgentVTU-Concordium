@@ -436,12 +436,6 @@ function RechargeConsole({
 
   return (
     <>
-      <PageHeading
-        eyebrow="AGENTVTU SERVICES · X402 TESTNET"
-        title="Recharge and bill payments"
-        description="Verified agents pay via Concordium x402 on testnet and fulfill automatically through VTpass sandbox."
-      />
-
       <div className="product-service-tabs" role="group" aria-label="Select service">
         {Object.entries(serviceOptions).map(([id, item]) => (
           <button type="button" aria-pressed={serviceId === id} className={serviceId === id ? "active" : ""} key={id} onClick={() => { setServiceId(id); setProvider(serviceOptions[id].providers[0]); setAmount(serviceOptions[id].plans?.[0]?.price ?? serviceOptions[id].amounts[0]); setRecipient(""); }}>
