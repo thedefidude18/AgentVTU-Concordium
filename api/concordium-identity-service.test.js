@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createAgentVerificationMiddleware } from "./agent-verification-middleware.js";
+import {
+  AGENT_STATES,
+  IDENTITY_STATES,
+  createIdentityService,
+} from "./concordium-identity-service.js";
+import { createInMemoryStore } from "./identity-store.js";
+
+const OWNER_ACCOUNT = "4TB1nn7E2xQ5TiuyXYsFKdTpXjHhWsxhphjW5YR2Lzt77AARZS";
+const OTHER_ACCOUNT = "3f2E5t8mP2kL9vN4xR7wQ1yB6cH8jD3sF5gA2nM9pK4vT7xZ1";
+const BADGE_1 = "JyP9WyvuUqADHx4rPBHnd";
+const BADGE_2 = "KyP9WyvuUqADHx4rPBHne";
+
+function createTestHarness({ registryResult } = {}) {
+  const store = createInMemoryStore();
+  const lookupRegistry = registryResult || (async (token) => ({
+    lookupType: "badge",
+    tokenAddress: token,
+    tokenId: "1956",
+    network: "testnet",
+    status: "Active",
+    ownerAccount: OWNER_ACCOUNT,
+    verified: true,
+    checks: { cardIntegrity: true },
+    issues: [],
+  }));
+  const service = createIdentityService({
+    store,
+    verifyProof: async ({ expectedChallenge }) => ({
+      verified: true,
+      proofDigest: `digest_${expectedChallenge.slice(0, 12)}`,
+    }),
+    lookupRegistry,
+  });
+  const enforce = createAgentVerificationMiddleware({ store, lookupRegistry });
+  return { store, service, enforce };
+}
+
+test("Option A: blocks agent creation until Concordium ID is verified", async () => {
+  const { service } = createTestHarness();
+  await assert.rejects(
+    () => service.createAgent({ userId: "user-1", name: "Shopping Agent" }),
+    (err) => err.code === "CONCORDIUM_ID_REQUIRED",
+  );
+});
+
+test("allows one verified human to create multiple individually registered agents", async () => {
+  const { service, store } = createTestHarness();
+  const { challenge } = await service.createIdentityChallenge({
+    userId: "user-1",
+    concordiumAccount: OWNER_ACCOUNT,
+  });
+  const { user } = await service.verifyIdentityPresentation({
+    userId: "user-1",
+    challenge,
+    presentationJson: { presentationContext: challenge },
+  });
+  assert.equal(user.concordium_identity_status, IDENTITY_STATES.VERIFIED);
+
+  const shopping = await service.createAgent({ userId: "user-1", name: "Shopping Agent", purpose: "shopping" });
+  const airtime = await service.createAgent({ userId: "user-1", name: "Airtime Agent", purpose: "airtime" });
+  const giftCard = await service.createAgent({ userId: "user-1", name: "Gift Card Agent", purpose: "gift-cards" });
+
+  assert.notEqual(shopping.agent.id, airtime.agent.id);
+  assert.notEqual(airtime.agent.id, giftCard.agent.id);
+  assert.equal(shopping.agent.verification_status, AGENT_STATES.REGISTRATION_PENDING);
+  assert.match(shopping.agent.agent_card_url, new RegExp(shopping.agent.id));
+
+  // Submitting registration moves to REGISTRY_PENDING, not ACTIVE
+  const submitted = await service.submitAgentRegistration({
+    userId: "user-1",
+    agentId: shopping.agent.id,
+    concordiumRegistryToken: BADGE_1,
+    transactionHash: "0xabc123",
+  });
+  assert.equal(submitted.agent.verification_status, AGENT_STATES.REGISTRY_PENDING);
+
+  // Verify & activate transitions to ACTIVE only after registry confirmation
+  const activated = await service.verifyAndActivateAgent({
+    userId: "user-1",
+    agentId: shopping.agent.id,
+  });
+  assert.equal(activated.agent.verification_status, AGENT_STATES.ACTIVE);
+
+  const events = await store.listEvents({ userId: "user-1" });
+  assert.equal(events.some((e) => e.event_type === "IDENTITY_VERIFIED"), true);
+  assert.equal(events.some((e) => e.event_type === "AGENT_ACTIVATED"), true);
+});
+
+test("middleware blocks pending/suspended/mismatched/over-limit agents and allows verified active agents", async () => {
+  let cardIntegrityOk = true;
+  let ownerOnChain = OWNER_ACCOUNT;
+  const { service, enforce } = createTestHarness({
+    registryResult: async (token) => ({
+      lookupType: "badge",
+      tokenAddress: token,
+      tokenId: "1956",
+      network: "testnet",
+      status: "Active",
+      ownerAccount: ownerOnChain,
+      verified: cardIntegrityOk,
+      checks: { cardIntegrity: cardIntegrityOk },
+      issues: [],
+    }),
+  });
+
+  const { challenge } = await service.createIdentityChallenge({
+    userId: "user-2",
+    concordiumAccount: OWNER_ACCOUNT,
+  });
+  await service.verifyIdentityPresentation({
+    userId: "user-2",
+    challenge,
+    presentationJson: { presentationContext: challenge },
+  });
+
+  const { agent } = await service.createAgent({
+    userId: "user-2",
+    name: "Airtime Agent",
+    maxAmountNgn: 5000,
+    allowedCapabilities: ["airtime_recharge"],
+  });
+
+  // Blocked while REGISTRATION_PENDING
+  await assert.rejects(
+    () => enforce({ authenticatedUserId: "user-2", agentId: agent.id, capability: "airtime_recharge", amountNgn: 500 }),
+    (err) => err.code === "AGENT_NOT_ACTIVE",
+  );
+
+  await service.submitAgentRegistration({
+    userId: "user-2",
+    agentId: agent.id,
+    concordiumRegistryToken: BADGE_2,
+  });
+  await service.verifyAndActivateAgent({ userId: "user-2", agentId: agent.id });
+
+  // Allowed when ACTIVE and within permissions
+  const authorized = await enforce({
+    authenticatedUserId: "user-2",
+    authenticatedOwnerAccount: OWNER_ACCOUNT,
+    agentId: agent.id,
+    capability: "airtime_recharge",
+    amountNgn: 1000,
+  });
+  assert.equal(authorized.agent.verification_status, AGENT_STATES.ACTIVE);
+
+  // Blocked when spending limit exceeded
+  await assert.rejects(
+    () => enforce({ authenticatedUserId: "user-2", agentId: agent.id, capability: "airtime_recharge", amountNgn: 9000 }),
+    (err) => err.code === "SPENDING_LIMIT_EXCEEDED",
+  );
+
+  // Blocked when capability not permitted
+  await assert.rejects(
+    () => enforce({ authenticatedUserId: "user-2", agentId: agent.id, capability: "gift_cards", amountNgn: 500 }),
+    (err) => err.code === "CAPABILITY_NOT_PERMITTED",
+  );
+
+  // Blocked when on-chain owner mismatches
+  ownerOnChain = OTHER_ACCOUNT;
+  await assert.rejects(
+    () => enforce({ authenticatedUserId: "user-2", agentId: agent.id, capability: "airtime_recharge", amountNgn: 500 }),
+    (err) => err.code === "AGENT_OWNER_MISMATCH",
+  );
+  ownerOnChain = OWNER_ACCOUNT;
+
+  // Blocked when Agent Card integrity fails
+  cardIntegrityOk = false;
+  await assert.rejects(
+    () => enforce({ authenticatedUserId: "user-2", agentId: agent.id, capability: "airtime_recharge", amountNgn: 500 }),
+    (err) => err.code === "AGENT_REGISTRY_NOT_ACTIVE",
+  );
+});

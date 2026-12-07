@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import concordiumBadge from "../concordiumbadge.svg";
 import ConcordiumAgentBadge from "./ConcordiumAgentBadge.jsx";
+import ConcordiumIdentityOnboarding from "./ConcordiumIdentityOnboarding.jsx";
 import { detectConcordiumWallet } from "./concordium-wallet.js";
 
 const WALLET_SETUP_URL = "https://docs.concordium.com/en/mainnet/docs/browser-wallet/setup-browser-wallet.html";
@@ -333,11 +334,11 @@ function ServiceCatalog({ openService }) {
   );
 }
 
-function Profile({ wallet, onConnect, walletStatus }) {
+function Profile({ wallet, providerRef, onConnect, walletStatus }) {
   const shortAccount = wallet.account ? `${wallet.account.slice(0, 12)}…${wallet.account.slice(-8)}` : "";
   return (
     <>
-      <PageHeading eyebrow="ACCOUNT SETTINGS" title="Profile and verification" description="Manage this browser’s Concordium wallet access and check your owner account or agent badge against testnet." />
+      <PageHeading eyebrow="ACCOUNT SETTINGS" title="Profile and verification" description="Manage this browser’s Concordium wallet access, complete Concordium ID verification, and register accountable agents." />
       <section className="product-profile-grid">
         <article className="product-panel product-profile-card">
           <div className="product-profile-identity">
@@ -348,17 +349,10 @@ function Profile({ wallet, onConnect, walletStatus }) {
           <div className="product-profile-row"><span>Concordium account</span><strong className="product-account-address">{shortAccount || "Not connected"}</strong></div>
           <div className="product-profile-actions"><ConcordiumWalletButton wallet={wallet} onConnect={onConnect} /></div>
           {walletStatus === "unavailable" && <a className="product-setup-link" href={WALLET_SETUP_URL} target="_blank" rel="noreferrer">Browser wallet setup guide <Icon name="arrow" size={13} /></a>}
-          <p className="product-account-disclaimer">This only grants browser account access. It does not create a backend sign-in session or prove a Concordium ID attribute.</p>
-        </article>
-
-        <article className="product-panel product-identity-card">
-          <span className="product-identity-symbol"><Icon name="user" size={20} /></span>
-          <span className="product-eyebrow">CONCORDIUM ID</span>
-          <h2>Private identity checks</h2>
-          <p>Verify & Access is planned for a future integration. No identity attribute or personal document is requested or stored here.</p>
-          <span className="product-coming-soon">INTEGRATION IN PROGRESS</span>
+          <p className="product-account-disclaimer">This only grants browser account access. Use Concordium ID verification below to establish a verified human owner.</p>
         </article>
       </section>
+      <ConcordiumIdentityOnboarding wallet={wallet} providerRef={providerRef} onConnect={onConnect} />
       <section className="product-section">
         <div className="product-section-heading">
           <div><span className="product-eyebrow">AGENT ACCOUNTABILITY</span><h2>Agent Registry badge</h2></div>
@@ -511,7 +505,7 @@ export default function ProductExperience() {
           {activePage === "overview" && <Dashboard wallet={wallet} onConnect={connectWallet} navigate={navigate} openService={openService} />}
           {activePage === "recharge" && <RechargeConsole serviceId={serviceId} setServiceId={setServiceId} provider={provider} setProvider={setProvider} recipient={recipient} setRecipient={setRecipient} amount={amount} setAmount={setAmount} />}
           {activePage === "services" && <ServiceCatalog openService={openService} />}
-          {activePage === "profile" && <Profile wallet={wallet} onConnect={connectWallet} walletStatus={wallet.status} />}
+          {activePage === "profile" && <Profile wallet={wallet} providerRef={providerRef} onConnect={connectWallet} walletStatus={wallet.status} />}
           {activePage === "registry" && (
             <>
               <PageHeading eyebrow="CONCORDIUM TESTNET" title="Agent Registry" description="Check every agent registered to an owner account, or verify one CIS-2 badge and its Agent Card." />

@@ -32,3 +32,25 @@ export function sendHttpError(res, error) {
     code: "INTERNAL_ERROR",
   });
 }
+
+export async function readJsonBody(req) {
+  if (req.body && typeof req.body === "object") return req.body;
+  if (typeof req.body === "string") {
+    try {
+      return JSON.parse(req.body);
+    } catch {
+      throw new HttpError(400, "INVALID_JSON", "Request body must be valid JSON.");
+    }
+  }
+  const chunks = [];
+  for await (const chunk of req) {
+    chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+  }
+  const raw = Buffer.concat(chunks).toString("utf8").trim();
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    throw new HttpError(400, "INVALID_JSON", "Request body must be valid JSON.");
+  }
+}

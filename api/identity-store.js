@@ -1,0 +1,329 @@
+import crypto from "node:crypto";
+import { Pool } from "pg";
+
+const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  concordium_identity_status TEXT NOT NULL DEFAULT 'UNVERIFIED',
+  concordium_account TEXT UNIQUE,
+  identity_proof_digest TEXT,
+  verified_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS identity_challenges (
+  challenge TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  concordium_account TEXT NOT NULL,
+  statement_json JSONB NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS agents (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  purpose TEXT NOT NULL DEFAULT 'general',
+  concordium_registry_token TEXT UNIQUE,
+  agent_card_url TEXT NOT NULL,
+  verification_status TEXT NOT NULL DEFAULT 'REGISTRATION_PENDING',
+  registry_status TEXT NOT NULL DEFAULT 'PENDING',
+  owner_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  permissions_json JSONB NOT NULL DEFAULT '{"maxAmountNgn": 10000, "allowedCapabilities": ["airtime_recharge", "bill_payments", "gift_cards", "token_swaps", "send_payments", "receive_payments", "agent_to_agent", "sponsored_transactions", "external_commerce"]}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS agent_verification_events (
+  id TEXT PRIMARY KEY,
+  agent_id TEXT REFERENCES agents(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  event_type TEXT NOT NULL,
+  transaction_hash TEXT,
+  verification_result JSONB NOT NULL DEFAULT '{}'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+`;
+
+export function createInMemoryStore() {
+  const users = new Map();
+  const challenges = new Map();
+  const agents = new Map();
+  const events = [];
+
+  return {
+    kind: "memory",
+    async ensureSchema() {},
+    async getUserById(id) {
+      return users.get(id) || null;
+    },
+    async getUserByAccount(account) {
+      for (const user of users.values()) {
+        if (user.concordium_account === account) return user;
+      }
+      return null;
+    },
+    async upsertUser(user) {
+      const existing = users.get(user.id);
+      const now = new Date().toISOString();
+      const record = {
+        id: user.id,
+        concordium_identity_status: user.concordium_identity_status ?? existing?.concordium_identity_status ?? "UNVERIFIED",
+        concordium_account: user.concordium_account !== undefined ? user.concordium_account : (existing?.concordium_account ?? null),
+        identity_proof_digest: user.identity_proof_digest !== undefined ? user.identity_proof_digest : (existing?.identity_proof_digest ?? null),
+        verified_at: user.verified_at !== undefined ? user.verified_at : (existing?.verified_at ?? null),
+        created_at: existing?.created_at ?? now,
+        updated_at: now,
+      };
+      users.set(record.id, record);
+      return record;
+    },
+    async createChallenge({ challenge, userId, concordiumAccount, statement, expiresAt }) {
+      const record = {
+        challenge,
+        user_id: userId,
+        concordium_account: concordiumAccount,
+        statement_json: statement,
+        expires_at: expiresAt,
+        consumed_at: null,
+        created_at: new Date().toISOString(),
+      };
+      challenges.set(challenge, record);
+      return record;
+    },
+    async consumeChallenge(challenge) {
+      const record = challenges.get(challenge);
+      if (!record || record.consumed_at) return null;
+      if (new Date(record.expires_at).getTime() <= Date.now()) return null;
+      record.consumed_at = new Date().toISOString();
+      return record;
+    },
+    async createAgent(agent) {
+      const now = new Date().toISOString();
+      const record = {
+        id: agent.id,
+        user_id: agent.user_id,
+        name: agent.name,
+        purpose: agent.purpose || "general",
+        concordium_registry_token: agent.concordium_registry_token ?? null,
+        agent_card_url: agent.agent_card_url,
+        verification_status: agent.verification_status || "REGISTRATION_PENDING",
+        registry_status: agent.registry_status || "PENDING",
+        owner_verified: Boolean(agent.owner_verified),
+        permissions_json: agent.permissions_json,
+        created_at: now,
+        updated_at: now,
+      };
+      agents.set(record.id, record);
+      return record;
+    },
+    async getAgentById(id) {
+      return agents.get(id) || null;
+    },
+    async listAgentsByUser(userId) {
+      return Array.from(agents.values()).filter((a) => a.user_id === userId);
+    },
+    async updateAgent(id, patch) {
+      const existing = agents.get(id);
+      if (!existing) return null;
+      const updated = {
+        ...existing,
+        ...patch,
+        updated_at: new Date().toISOString(),
+      };
+      agents.set(id, updated);
+      return updated;
+    },
+    async recordEvent({ agentId = null, userId, eventType, transactionHash = null, verificationResult = {} }) {
+      const event = {
+        id: crypto.randomUUID(),
+        agent_id: agentId,
+        user_id: userId,
+        event_type: eventType,
+        transaction_hash: transactionHash,
+        verification_result: verificationResult,
+        created_at: new Date().toISOString(),
+      };
+      events.unshift(event);
+      return event;
+    },
+    async listEvents({ userId = null, agentId = null } = {}) {
+      return events.filter((e) => (!userId || e.user_id === userId) && (!agentId || e.agent_id === agentId));
+    },
+  };
+}
+
+function createPgStore(connectionString) {
+  const useSsl = process.env.DATABASE_SSL !== "false";
+  const rejectUnauthorized = process.env.DATABASE_SSL_REJECT_UNAUTHORIZED === "true";
+  const pool = new Pool({
+    connectionString,
+    ssl: useSsl ? { rejectUnauthorized } : false,
+    max: 5,
+  });
+
+  let schemaReady = false;
+  async function ensureSchema() {
+    if (schemaReady) return;
+    await pool.query(SCHEMA_SQL);
+    schemaReady = true;
+  }
+
+  return {
+    kind: "postgres",
+    ensureSchema,
+    async getUserById(id) {
+      await ensureSchema();
+      const { rows } = await pool.query("SELECT * FROM users WHERE id = $1", [id]);
+      return rows[0] || null;
+    },
+    async getUserByAccount(account) {
+      await ensureSchema();
+      const { rows } = await pool.query("SELECT * FROM users WHERE concordium_account = $1", [account]);
+      return rows[0] || null;
+    },
+    async upsertUser(user) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `INSERT INTO users (id, concordium_identity_status, concordium_account, identity_proof_digest, verified_at)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (id) DO UPDATE SET
+           concordium_identity_status = COALESCE($2, users.concordium_identity_status),
+           concordium_account = COALESCE($3, users.concordium_account),
+           identity_proof_digest = COALESCE($4, users.identity_proof_digest),
+           verified_at = COALESCE($5, users.verified_at),
+           updated_at = NOW()
+         RETURNING *`,
+        [
+          user.id,
+          user.concordium_identity_status ?? "UNVERIFIED",
+          user.concordium_account ?? null,
+          user.identity_proof_digest ?? null,
+          user.verified_at ?? null,
+        ],
+      );
+      return rows[0];
+    },
+    async createChallenge({ challenge, userId, concordiumAccount, statement, expiresAt }) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `INSERT INTO identity_challenges (challenge, user_id, concordium_account, statement_json, expires_at)
+         VALUES ($1, $2, $3, $4::jsonb, $5)
+         RETURNING *`,
+        [challenge, userId, concordiumAccount, JSON.stringify(statement), expiresAt],
+      );
+      return rows[0];
+    },
+    async consumeChallenge(challenge) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `UPDATE identity_challenges
+         SET consumed_at = NOW()
+         WHERE challenge = $1 AND consumed_at IS NULL AND expires_at > NOW()
+         RETURNING *`,
+        [challenge],
+      );
+      return rows[0] || null;
+    },
+    async createAgent(agent) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `INSERT INTO agents (
+           id, user_id, name, purpose, concordium_registry_token,
+           agent_card_url, verification_status, registry_status, owner_verified, permissions_json
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb)
+         RETURNING *`,
+        [
+          agent.id,
+          agent.user_id,
+          agent.name,
+          agent.purpose || "general",
+          agent.concordium_registry_token ?? null,
+          agent.agent_card_url,
+          agent.verification_status || "REGISTRATION_PENDING",
+          agent.registry_status || "PENDING",
+          Boolean(agent.owner_verified),
+          JSON.stringify(agent.permissions_json),
+        ],
+      );
+      return rows[0];
+    },
+    async getAgentById(id) {
+      await ensureSchema();
+      const { rows } = await pool.query("SELECT * FROM agents WHERE id = $1", [id]);
+      return rows[0] || null;
+    },
+    async listAgentsByUser(userId) {
+      await ensureSchema();
+      const { rows } = await pool.query("SELECT * FROM agents WHERE user_id = $1 ORDER BY created_at DESC", [userId]);
+      return rows;
+    },
+    async updateAgent(id, patch) {
+      await ensureSchema();
+      const existing = await this.getAgentById(id);
+      if (!existing) return null;
+      const { rows } = await pool.query(
+        `UPDATE agents SET
+           concordium_registry_token = $2,
+           agent_card_url = $3,
+           verification_status = $4,
+           registry_status = $5,
+           owner_verified = $6,
+           permissions_json = $7::jsonb,
+           updated_at = NOW()
+         WHERE id = $1
+         RETURNING *`,
+        [
+          id,
+          patch.concordium_registry_token !== undefined ? patch.concordium_registry_token : existing.concordium_registry_token,
+          patch.agent_card_url !== undefined ? patch.agent_card_url : existing.agent_card_url,
+          patch.verification_status !== undefined ? patch.verification_status : existing.verification_status,
+          patch.registry_status !== undefined ? patch.registry_status : existing.registry_status,
+          patch.owner_verified !== undefined ? Boolean(patch.owner_verified) : existing.owner_verified,
+          JSON.stringify(patch.permissions_json !== undefined ? patch.permissions_json : existing.permissions_json),
+        ],
+      );
+      return rows[0];
+    },
+    async recordEvent({ agentId = null, userId, eventType, transactionHash = null, verificationResult = {} }) {
+      await ensureSchema();
+      const id = crypto.randomUUID();
+      const { rows } = await pool.query(
+        `INSERT INTO agent_verification_events (id, agent_id, user_id, event_type, transaction_hash, verification_result)
+         VALUES ($1, $2, $3, $4, $5, $6::jsonb)
+         RETURNING *`,
+        [id, agentId, userId, eventType, transactionHash, JSON.stringify(verificationResult)],
+      );
+      return rows[0];
+    },
+    async listEvents({ userId = null, agentId = null } = {}) {
+      await ensureSchema();
+      if (agentId) {
+        const { rows } = await pool.query(
+          "SELECT * FROM agent_verification_events WHERE agent_id = $1 ORDER BY created_at DESC LIMIT 50",
+          [agentId],
+        );
+        return rows;
+      }
+      if (userId) {
+        const { rows } = await pool.query(
+          "SELECT * FROM agent_verification_events WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50",
+          [userId],
+        );
+        return rows;
+      }
+      const { rows } = await pool.query("SELECT * FROM agent_verification_events ORDER BY created_at DESC LIMIT 50");
+      return rows;
+    },
+  };
+}
+
+let defaultStore = null;
+export function getIdentityStore() {
+  if (!defaultStore) {
+    defaultStore = process.env.DATABASE_URL
+      ? createPgStore(process.env.DATABASE_URL)
+      : createInMemoryStore();
+  }
+  return defaultStore;
+}
