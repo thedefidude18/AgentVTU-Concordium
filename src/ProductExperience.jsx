@@ -182,17 +182,6 @@ function Dashboard({ wallet, onConnect, navigate, openService }) {
 
   return (
     <div className="bento-home">
-      <div className="bento-top-bar">
-        <div className="bento-greeting">
-          <img src={avatarUrl} alt={displayName} />
-          <div>
-            <strong>Hi, {displayName}</strong>
-            <small>{shortAccount}</small>
-          </div>
-        </div>
-        <span className="product-network-pill"><i /> Concordium Testnet</span>
-      </div>
-
       <section className="bento-wallet-strip" aria-label="Account summary">
         <div>
           <small>Daily x402 Spend</small>
@@ -713,6 +702,29 @@ function Profile({ wallet, onConnect, onNavigate }) {
               ))}
             </div>
           )}
+        </article>
+
+        <article className="bento-panel">
+          <div className="bento-panel-head">
+            <h3>Concordium Wallet</h3>
+            <span className={`onboarding-pill ${wallet.account ? "active" : "pending"}`}>
+              {wallet.account ? "CONNECTED" : "NOT CONNECTED"}
+            </span>
+          </div>
+          <div className="onboarding-account-bar">
+            <span>Testnet Account</span>
+            <code>{wallet.account || "Not connected"}</code>
+          </div>
+          <div className="onboarding-actions">
+            {!wallet.account && (
+              <button type="button" className="product-primary-button" onClick={onConnect}>
+                Connect Concordium Wallet
+              </button>
+            )}
+            <a className="product-outline-button" href={WALLET_SETUP_URL} target="_blank" rel="noreferrer">
+              Wallet Setup Guide
+            </a>
+          </div>
         </article>
 
         <article className="bento-panel">
