@@ -543,27 +543,27 @@ code {
 }
 
 .stepper-card {
-  max-width: 720px;
+  max-width: 560px;
   background: #fff;
   border: 1px solid var(--line);
-  border-radius: 20px;
-  padding: 26px;
-  box-shadow: 0 10px 30px rgba(23, 35, 56, 0.04);
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: 0 8px 24px rgba(23, 35, 56, 0.04);
   display: grid;
-  gap: 20px;
+  gap: 12px;
 }
 
 .stepper-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .stepper-head h2 {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: 1.18rem;
   font-weight: 800;
   letter-spacing: -0.02em;
   color: var(--ink);
@@ -604,18 +604,18 @@ code {
 
 .stepper-meta {
   display: grid;
-  gap: 10px;
-  padding: 14px 0;
+  gap: 6px;
+  padding: 10px 0;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
 }
 
 .stepper-meta-row {
   display: grid;
-  grid-template-columns: 130px minmax(0, 1fr);
+  grid-template-columns: 110px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
-  font-size: 0.9rem;
+  gap: 8px;
+  font-size: 0.85rem;
 }
 
 .stepper-meta-row span {
@@ -676,9 +676,9 @@ code {
 .stepper-line {
   width: 2px;
   flex: 1;
-  min-height: 22px;
+  min-height: 12px;
   background: #e4e9f1;
-  margin: 4px 0;
+  margin: 3px 0;
 }
 
 .stepper-step.done .stepper-line {
@@ -686,9 +686,9 @@ code {
 }
 
 .stepper-body {
-  padding-bottom: 20px;
+  padding-bottom: 12px;
   display: grid;
-  gap: 10px;
+  gap: 6px;
 }
 
 .stepper-step:last-child .stepper-body {
@@ -699,37 +699,46 @@ code {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .stepper-body-head strong {
-  font-size: 0.98rem;
+  font-size: 0.92rem;
   color: var(--ink);
 }
 
 .stepper-body-sub {
   margin: 0;
-  font-size: 0.88rem;
+  font-size: 0.82rem;
   color: var(--muted);
 }
 
 .stepper-chip-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
 }
 
 .stepper-chip {
-  height: 34px;
-  padding: 0 14px;
+  height: 30px;
+  padding: 0 11px;
   border-radius: 999px;
   border: none;
   background: #f0f3f8;
   color: #4b5c73;
-  font-size: 0.86rem;
+  font-size: 0.8rem;
   font-weight: 600;
   cursor: pointer;
+}
+
+.stepper-card .onboarding-input {
+  height: 38px;
+  font-size: 0.88rem;
+}
+
+.stepper-card .onboarding-form {
+  gap: 10px;
 }
 
 .stepper-chip.selected {
