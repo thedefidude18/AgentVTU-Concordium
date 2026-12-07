@@ -3,8 +3,8 @@ import {
   AccountAddress,
   ConcordiumGRPCWebClient,
   CredentialRegistrationId,
-  IdStatementBuilder,
   VerifiablePresentation,
+  Web3StatementBuilder,
   verifyPresentation,
 } from "@concordium/web-sdk";
 import { HttpError } from "../_shared.js";
@@ -52,7 +52,9 @@ export function assertValidConcordiumAccount(account) {
 }
 
 export function buildMinimumAgeStatement(minAge = 18) {
-  return new IdStatementBuilder().addMinimumAge(minAge).getStatement();
+  return new Web3StatementBuilder()
+    .addForIdentityCredentials([0, 1, 2, 3, 4, 5, 6, 7], (builder) => builder.addMinimumAge(minAge))
+    .getStatements();
 }
 
 export async function verifyTestnetPresentation({ presentationJson, expectedChallenge, expectedAccount }) {
@@ -175,8 +177,8 @@ export function createIdentityService({
       const account = assertValidConcordiumAccount(concordiumAccount);
 
       const existingOwner = await store.getUserByAccount(account);
-      if (existingOwner && existingOwner.id !== userId) {
-        throw new HttpError(409, "ACCOUNT_ALREADY_LINKED", "This Concordium account is already linked to another user.");
+      if (existingOwner && existingOwner.id !== userId && existingOwner.concordium_identity_status === IDENTITY_STATES.VERIFIED) {
+        throw new HttpError(409, "ACCOUNT_ALREADY_LINKED", "This Concordium account is already linked to another verified user.");
       }
 
       const user = await store.upsertUser({
