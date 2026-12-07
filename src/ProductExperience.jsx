@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import concordiumBadge from "../concordiumbadge.svg";
+import AgentsLeaderboard from "./AgentsLeaderboard.jsx";
 import ConcordiumAgentBadge from "./ConcordiumAgentBadge.jsx";
 import ConcordiumIdentityOnboarding from "./ConcordiumIdentityOnboarding.jsx";
 import { detectConcordiumWallet } from "./concordium-wallet.js";
@@ -10,6 +11,8 @@ const navigation = [
   { id: "overview", label: "Overview", icon: "grid" },
   { id: "recharge", label: "Recharge", icon: "phone" },
   { id: "services", label: "Services", icon: "layers" },
+  { id: "agents", label: "Agents", icon: "award" },
+  { id: "create-agent", label: "Create Agent", icon: "plus" },
   { id: "registry", label: "Agent Registry", icon: "shield" },
   { id: "profile", label: "Profile", icon: "user" },
 ];
@@ -75,6 +78,15 @@ const serviceOptions = {
     recipientPlaceholder: "Enter account number",
     amounts: [1000, 2000, 5000, 10000],
   },
+  giftcard: {
+    label: "Giftcard",
+    description: "Buy a digital gift card",
+    providerLabel: "Gift card brand",
+    providers: ["Amazon", "Apple", "Steam", "PlayStation", "Netflix"],
+    recipientLabel: "Recipient email",
+    recipientPlaceholder: "recipient@example.com",
+    amounts: [5000, 10000, 25000, 50000],
+  },
 };
 
 const formatNaira = (amount) => new Intl.NumberFormat("en-NG", { maximumFractionDigits: 0 }).format(amount);
@@ -90,6 +102,8 @@ function Icon({ name, size = 18 }) {
     check: <path d="m5 12 4 4L19 6" />,
     wallet: <><path d="M4 6.5h15a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2h13" /><path d="M16 13h5" /><circle cx="16" cy="13" r=".5" /></>,
     clock: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></>,
+    award: <><circle cx="12" cy="8" r="5" /><path d="m8.5 12.5-1 8.5 4.5-2.5 4.5 2.5-1-8.5" /></>,
+    plus: <><circle cx="12" cy="12" r="9" /><path d="M12 8v8M8 12h8" /></>,
   };
   return (
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -334,7 +348,7 @@ function ServiceCatalog({ openService }) {
   );
 }
 
-function Profile({ wallet, providerRef, onConnect, walletStatus }) {
+function Profile({ wallet, providerRef, onConnect, walletStatus, onNavigate }) {
   const shortAccount = wallet.account ? `${wallet.account.slice(0, 12)}…${wallet.account.slice(-8)}` : "";
   return (
     <>
@@ -352,7 +366,7 @@ function Profile({ wallet, providerRef, onConnect, walletStatus }) {
           <p className="product-account-disclaimer">This only grants browser account access. Use Concordium ID verification below to establish a verified human owner.</p>
         </article>
       </section>
-      <ConcordiumIdentityOnboarding wallet={wallet} providerRef={providerRef} onConnect={onConnect} />
+      <ConcordiumIdentityOnboarding wallet={wallet} providerRef={providerRef} onConnect={onConnect} mode="profile" onNavigate={onNavigate} />
       <section className="product-section">
         <div className="product-section-heading">
           <div><span className="product-eyebrow">AGENT ACCOUNTABILITY</span><h2>Agent Registry badge</h2></div>
@@ -505,7 +519,19 @@ export default function ProductExperience() {
           {activePage === "overview" && <Dashboard wallet={wallet} onConnect={connectWallet} navigate={navigate} openService={openService} />}
           {activePage === "recharge" && <RechargeConsole serviceId={serviceId} setServiceId={setServiceId} provider={provider} setProvider={setProvider} recipient={recipient} setRecipient={setRecipient} amount={amount} setAmount={setAmount} />}
           {activePage === "services" && <ServiceCatalog openService={openService} />}
-          {activePage === "profile" && <Profile wallet={wallet} providerRef={providerRef} onConnect={connectWallet} walletStatus={wallet.status} />}
+          {activePage === "agents" && (
+            <>
+              <PageHeading eyebrow="CONCORDIUM TESTNET" title="Agents & Leaderboard" description="All accountable agents on the platform, ranked by verification status and authorized operations." />
+              <AgentsLeaderboard onOpenProfile={() => navigate("create-agent")} />
+            </>
+          )}
+          {activePage === "create-agent" && (
+            <>
+              <PageHeading eyebrow="AGENT ONBOARDING" title="Create & Register Agent" description="Verify your Concordium ID once, then create and register accountable A2A agents on Concordium testnet." />
+              <ConcordiumIdentityOnboarding wallet={wallet} providerRef={providerRef} onConnect={connectWallet} mode="create" onNavigate={navigate} />
+            </>
+          )}
+          {activePage === "profile" && <Profile wallet={wallet} providerRef={providerRef} onConnect={connectWallet} walletStatus={wallet.status} onNavigate={navigate} />}
           {activePage === "registry" && (
             <>
               <PageHeading eyebrow="CONCORDIUM TESTNET" title="Agent Registry" description="Check every agent registered to an owner account, or verify one CIS-2 badge and its Agent Card." />

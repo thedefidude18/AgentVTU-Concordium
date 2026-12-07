@@ -1,5 +1,6 @@
 :root {
-  font-family: Inter, "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  font-family: "Plus Jakarta Sans", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  font-size: 16px;
   color: #1b2735;
   background: #f5f7fb;
   font-synthesis: none;
@@ -8,7 +9,7 @@
   --blue-dark: #1948c8;
   --blue-soft: #eaf0ff;
   --ink: #1b2735;
-  --muted: #687789;
+  --muted: #58677a;
   --line: #e4e9f1;
   --white: #fff;
 }
@@ -21,7 +22,26 @@ body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
+  font-size: 1rem;
+  line-height: 1.55;
   background: #f5f7fb;
+}
+
+code {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}
+
+.product-content p,
+.product-content li,
+.product-navigation button {
+  font-size: 0.98rem;
+}
+
+.product-eyebrow,
+.product-catalog-status {
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
 }
 
 button,

@@ -123,6 +123,19 @@ export function createInMemoryStore() {
     async listAgentsByUser(userId) {
       return Array.from(agents.values()).filter((a) => a.user_id === userId);
     },
+    async listAllAgents() {
+      return Array.from(agents.values()).map((agent) => {
+        const owner = users.get(agent.user_id);
+        const authorizedOps = events.filter(
+          (e) => e.agent_id === agent.id && e.event_type === "OPERATION_AUTHORIZED",
+        ).length;
+        return {
+          ...agent,
+          concordium_account: owner?.concordium_account || null,
+          authorized_ops: authorizedOps,
+        };
+      });
+    },
     async updateAgent(id, patch) {
       const existing = agents.get(id);
       if (!existing) return null;
@@ -256,6 +269,20 @@ function createPgStore(connectionString) {
     async listAgentsByUser(userId) {
       await ensureSchema();
       const { rows } = await pool.query("SELECT * FROM agents WHERE user_id = $1 ORDER BY created_at DESC", [userId]);
+      return rows;
+    },
+    async listAllAgents() {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `SELECT a.*, u.concordium_account,
+           COALESCE((
+             SELECT COUNT(*)::int FROM agent_verification_events e
+             WHERE e.agent_id = a.id AND e.event_type = 'OPERATION_AUTHORIZED'
+           ), 0) AS authorized_ops
+         FROM agents a
+         LEFT JOIN users u ON u.id = a.user_id
+         ORDER BY a.created_at DESC`,
+      );
       return rows;
     },
     async updateAgent(id, patch) {
