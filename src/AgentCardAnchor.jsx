@@ -4,7 +4,6 @@ import { validateAnchorRegistryIdentity, validateCardAnchorResult, validateDynam
 import { REGISTRY_UPDATE } from "./registry-update.js";
 import "./registry-update.css";
 
-const USER_ID_STORAGE_KEY = "agentvtu.userId";
 const REGISTRY_MCP_URL = "https://agent-registry-mcp.concordium.com";
 
 function bytesToBase64(buffer) {
@@ -50,21 +49,41 @@ export default function AgentCardAnchor({ agentId }) {
     let active = true;
     async function loadAgent() {
       try {
-        const userId = window.localStorage.getItem(USER_ID_STORAGE_KEY);
-        if (!userId) throw new Error("Open this page from the AgentVTU account that created the agent.");
         if (!agentId) throw new Error("The agent ID is missing from this update link.");
-        const status = await fetchJson(`/api/identity?userId=${encodeURIComponent(userId)}`);
-        const linkedAgent = status.agents?.find((item) => item.id === agentId);
-        if (!linkedAgent) throw new Error("This agent was not found in the connected AgentVTU account.");
-        if (status.user?.concordium_identity_status !== "VERIFIED" || !status.user?.concordium_account) {
-          throw new Error("A verified Concordium account is required to anchor this Agent Card.");
+        const response = await fetch(`/api/agent-card?agentId=${encodeURIComponent(agentId)}`, { cache: "no-store" });
+        const card = await response.json();
+        if (!response.ok) throw new Error(card.error || "Could not load this agent's public card.");
+        const badgeExtension = card.capabilities?.extensions?.find((extension) =>
+          extension.uri === "https://docs.concordium.com/a2a-extensions/concordium-badge/v1",
+        );
+        const tokenAddressValue = badgeExtension?.params?.tokenAddress;
+        const ownerValue = badgeExtension?.params?.owner?.account;
+        if (typeof tokenAddressValue !== "string" || !tokenAddressValue.includes("/cis-2:")) {
+          throw new Error("Link this agent's active CIS-2 badge in AgentVTU before anchoring its card.");
         }
-        if (!linkedAgent.concordium_registry_token) {
-          throw new Error("Link the agent's active CIS-2 badge before anchoring its card.");
+        if (typeof ownerValue !== "string" || !ownerValue.includes(":")) {
+          throw new Error("The public Agent Card does not identify a Concordium owner account.");
+        }
+        const tokenAddress = tokenAddressValue.split("/cis-2:").pop();
+        const linkedOwner = ownerValue.split(":").pop();
+        const cardUrl = new URL(card.url);
+        if (
+          !tokenAddress ||
+          !linkedOwner ||
+          cardUrl.origin !== window.location.origin ||
+          cardUrl.pathname !== "/api/agent-card" ||
+          cardUrl.searchParams.get("agentId") !== agentId
+        ) {
+          throw new Error("The public Agent Card does not match this agent's anchor link.");
         }
         if (active) {
-          setAgent(linkedAgent);
-          setOwnerAccount(status.user.concordium_account);
+          setAgent({
+            id: agentId,
+            name: card.name,
+            concordium_registry_token: tokenAddress,
+            agent_card_url: card.url,
+          });
+          setOwnerAccount(linkedOwner);
         }
       } catch (reason) {
         if (active) setError(reason instanceof Error ? reason.message : "Could not load this agent.");
@@ -283,10 +302,10 @@ export default function AgentCardAnchor({ agentId }) {
         <section className="registry-update-summary" aria-label="Transaction details">
           <div><span>Network</span><strong>Concordium Testnet</strong></div>
           <div><span>Operation</span><strong>CIS-8004.setAgentURI</strong></div>
-          <div><span>Agent</span><strong>{agent?.name || "Loading…"}</strong></div>
-          <div><span>Badge token</span><code>{agent?.concordium_registry_token || "Loading…"}</code></div>
-          <div className="registry-update-wide"><span>Owner account</span><code>{ownerAccount || "Loading…"}</code></div>
-          <div className="registry-update-wide"><span>Agent Card URI</span><code>{agent?.agent_card_url || "Loading…"}</code></div>
+          <div><span>Agent</span><strong>{agent?.name || (error ? "Unavailable" : "Loading…")}</strong></div>
+          <div><span>Badge token</span><code>{agent?.concordium_registry_token || (error ? "Unavailable" : "Loading…")}</code></div>
+          <div className="registry-update-wide"><span>Owner account</span><code>{ownerAccount || (error ? "Unavailable" : "Loading…")}</code></div>
+          <div className="registry-update-wide"><span>Agent Card URI</span><code>{agent?.agent_card_url || (error ? "Unavailable" : "Loading…")}</code></div>
         </section>
 
         <aside className="registry-update-notice">
@@ -298,7 +317,7 @@ export default function AgentCardAnchor({ agentId }) {
           {account === ownerAccount && ownerAccount ? (
             <div className="registry-update-connected" role="status">Connected to this agent&apos;s owner account.</div>
           ) : (
-            <button type="button" className="registry-update-button secondary" onClick={connectWallet} disabled={walletStatus === "connecting" || walletStatus === "checking"}>
+            <button type="button" className="registry-update-button secondary" onClick={connectWallet} disabled={!agent || walletStatus === "connecting" || walletStatus === "checking"}>
               {walletStatus === "connecting" ? "Connecting…" : "Connect owner wallet"}
             </button>
           )}
