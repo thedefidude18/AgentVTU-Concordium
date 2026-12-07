@@ -586,31 +586,88 @@ function ServiceCatalog({ openService }) {
 }
 
 function Profile({ wallet, providerRef, onConnect, walletStatus, onNavigate }) {
-  const shortAccount = wallet.account ? `${wallet.account.slice(0, 12)}…${wallet.account.slice(-8)}` : "";
+  const [tab, setTab] = useState("identity");
+  const shortAccount = wallet.account ? `${wallet.account.slice(0, 10)}…${wallet.account.slice(-6)}` : "Not connected";
+  const avatarUrl = `https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(wallet.account || "AgentVTU-Owner")}`;
+
   return (
-    <>
-      <PageHeading eyebrow="ACCOUNT SETTINGS" title="Profile and verification" description="Manage this browser’s Concordium wallet access, complete Concordium ID verification, and register accountable agents." />
-      <section className="product-profile-grid">
-        <article className="product-panel product-profile-card">
-          <div className="product-profile-identity">
-            <img src={concordiumBadge} alt="" />
-            <div><span className="product-eyebrow">AGENTVTU ACCOUNT</span><h2>{wallet.account ? "Concordium wallet connected" : "Wallet not connected"}</h2><p>{wallet.account ? "This browser is authorized to view the selected account." : "Connect your Concordium Web Wallet to view the selected account."}</p></div>
+    <div className="profile-v2">
+      <article className="profile-v2-hero">
+        <div className="profile-v2-banner" />
+        <div className="profile-v2-header">
+          <div className="profile-v2-identity">
+            <img className="profile-v2-avatar" src={avatarUrl} alt="Owner avatar" />
+            <div>
+              <div className="profile-v2-name">
+                <h2>{wallet.account ? "Concordium Owner" : "Guest Account"}</h2>
+                {wallet.account && <img src={concordiumBadge} alt="Connected" width={18} height={18} />}
+              </div>
+              <p className="profile-v2-sub">{shortAccount}</p>
+            </div>
           </div>
-          <div className="product-profile-row"><span>Network</span><strong><i /> Concordium testnet</strong></div>
-          <div className="product-profile-row"><span>Concordium account</span><strong className="product-account-address">{shortAccount || "Not connected"}</strong></div>
-          <div className="product-profile-actions"><ConcordiumWalletButton wallet={wallet} onConnect={onConnect} /></div>
-          {walletStatus === "unavailable" && <a className="product-setup-link" href={WALLET_SETUP_URL} target="_blank" rel="noreferrer">Browser wallet setup guide <Icon name="arrow" size={13} /></a>}
-          <p className="product-account-disclaimer">This only grants browser account access. Use Concordium ID verification below to establish a verified human owner.</p>
-        </article>
-      </section>
-      <ConcordiumIdentityOnboarding wallet={wallet} providerRef={providerRef} onConnect={onConnect} mode="profile" onNavigate={onNavigate} />
-      <section className="product-section">
-        <div className="product-section-heading">
-          <div><span className="product-eyebrow">AGENT ACCOUNTABILITY</span><h2>Agent Registry badge</h2></div>
+
+          <div className="profile-v2-actions">
+            {!wallet.account ? (
+              <ConcordiumWalletButton wallet={wallet} onConnect={onConnect} />
+            ) : (
+              <button type="button" className="product-primary-button" onClick={() => onNavigate("create-agent")}>
+                + Create Agent
+              </button>
+            )}
+            {walletStatus === "unavailable" && (
+              <a className="product-outline-button" href={WALLET_SETUP_URL} target="_blank" rel="noreferrer">
+                Wallet Guide
+              </a>
+            )}
+          </div>
         </div>
+
+        <div className="profile-v2-tabs">
+          <button type="button" className={`leaderboard-tab${tab === "identity" ? " active" : ""}`} onClick={() => setTab("identity")}>
+            Identity & Agents
+          </button>
+          <button type="button" className={`leaderboard-tab${tab === "badge" ? " active" : ""}`} onClick={() => setTab("badge")}>
+            Badge Verifier
+          </button>
+        </div>
+      </article>
+
+      <div className="profile-v2-mobile-stats">
+        <div className="profile-v2-stat">
+          <strong>{wallet.account ? "Linked" : "Off"}</strong>
+          <small>Wallet</small>
+        </div>
+        <div className="profile-v2-stat">
+          <strong>Testnet</strong>
+          <small>Network</small>
+        </div>
+        <div className="profile-v2-stat">
+          <strong>x402</strong>
+          <small>Payments</small>
+        </div>
+      </div>
+
+      <div className="profile-v2-mobile-menu">
+        <button type="button" className="profile-v2-menu-row" onClick={() => onNavigate("create-agent")}>
+          <span>Create & Register Agent</span>
+          <Icon name="arrow" size={15} />
+        </button>
+        <button type="button" className="profile-v2-menu-row" onClick={() => onNavigate("agents")}>
+          <span>Agents Leaderboard</span>
+          <Icon name="arrow" size={15} />
+        </button>
+        <button type="button" className="profile-v2-menu-row" onClick={() => onNavigate("recharge")}>
+          <span>Recharge & Bills</span>
+          <Icon name="arrow" size={15} />
+        </button>
+      </div>
+
+      {tab === "identity" ? (
+        <ConcordiumIdentityOnboarding wallet={wallet} providerRef={providerRef} onConnect={onConnect} mode="profile" onNavigate={onNavigate} />
+      ) : (
         <ConcordiumAgentBadge />
-      </section>
-    </>
+      )}
+    </div>
   );
 }
 
