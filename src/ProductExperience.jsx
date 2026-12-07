@@ -670,9 +670,7 @@ function Profile({ wallet, onConnect, onNavigate }) {
           </form>
         ) : (
           <div style={{ width: "100%", display: "grid", gap: "8px" }}>
-            {!wallet.account ? (
-              <button type="button" className="product-primary-button" onClick={onConnect}>Connect Wallet</button>
-            ) : (
+            {wallet.account && (
               <button type="button" className="product-primary-button" onClick={() => onNavigate("create-agent")}>+ Create Agent</button>
             )}
             <button type="button" className="product-outline-button" onClick={() => { setDraftName(displayName); setEditing(true); }}>
@@ -683,6 +681,43 @@ function Profile({ wallet, onConnect, onNavigate }) {
       </article>
 
       <div style={{ display: "grid", gap: "16px" }}>
+        <article className="bento-panel bento-wallet-panel" aria-labelledby="profile-wallet-heading">
+          <div className="bento-panel-head">
+            <h3 id="profile-wallet-heading">Concordium Wallet</h3>
+            <span className={`onboarding-pill ${wallet.account ? "active" : "pending"}`}>
+              {wallet.account ? "CONNECTED" : "NOT CONNECTED"}
+            </span>
+          </div>
+          <div className="bento-wallet-detail">
+            <span>Network</span>
+            <strong>Concordium Testnet</strong>
+          </div>
+          <div className="bento-wallet-detail">
+            <span>Account address</span>
+            {wallet.account
+              ? <code className="bento-wallet-address">{wallet.account}</code>
+              : <strong className="bento-wallet-unavailable">Connect your wallet to view its account address.</strong>}
+          </div>
+          <button
+            type="button"
+            className="product-primary-button"
+            onClick={onConnect}
+            disabled={wallet.status === "checking" || wallet.status === "connecting"}
+          >
+            {wallet.status === "connecting"
+              ? "Connecting…"
+              : wallet.status === "checking"
+                ? "Checking wallet…"
+                : wallet.account ? "Change connected account" : "Connect Concordium Wallet"}
+          </button>
+          {wallet.status === "unavailable" && (
+            <a className="product-setup-link" href={WALLET_SETUP_URL} target="_blank" rel="noreferrer">
+              Set up Concordium Wallet
+            </a>
+          )}
+          <p className="bento-wallet-note">Connecting only authorizes account access in this browser. It does not prove a Concordium ID or request a transaction.</p>
+        </article>
+
         <article className="bento-panel">
           <div className="bento-panel-head">
             <h3>My Agents ({agents.length})</h3>

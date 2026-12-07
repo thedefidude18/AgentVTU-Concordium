@@ -1139,6 +1139,43 @@ code {
   gap: 8px;
 }
 
+.bento-wallet-detail {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.bento-wallet-detail > span {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+.bento-wallet-detail > strong {
+  color: var(--ink);
+  font-size: 0.88rem;
+}
+
+.bento-wallet-address {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.bento-wallet-unavailable {
+  font-weight: 500 !important;
+}
+
+.bento-wallet-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+
 .bento-stat-box {
   border: 1px solid var(--line);
   border-radius: 12px;
