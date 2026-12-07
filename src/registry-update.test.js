@@ -22,6 +22,7 @@ function currentRegistryState(overrides = {}) {
       card_fetched: true,
       hash_matches_on_chain: false,
       badge_present: true,
+      badge_embedding: "extension",
       badge_well_formed: true,
       token_address_matches: true,
       owner_matches: true,

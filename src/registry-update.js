@@ -30,7 +30,11 @@ export function validateRegistryState(state) {
   }
 
   const failedChecks = Object.entries(state.checks || {})
-    .filter(([name, passed]) => name !== "hash_matches_on_chain" && passed !== true)
+    .filter(([name, passed]) =>
+      name !== "hash_matches_on_chain" &&
+      name !== "badge_embedding" &&
+      passed !== true
+    )
     .map(([name]) => name);
   if (failedChecks.length > 0) {
     throw new Error(`Registry preflight failed: ${failedChecks.join(", ")}.`);
