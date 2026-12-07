@@ -846,10 +846,8 @@ export default function ProductExperience() {
       </aside>
 
       <div className="product-main">
-        <header className="product-topbar">
-          <div className="product-breadcrumb"><span>Workspace</span><b>/</b><strong>{pageTitle}</strong></div>
+        <header className="product-topbar" style={{ justifyContent: "flex-end" }}>
           <div className="product-topbar-actions">
-            <span className="product-topbar-network"><i /> Testnet</span>
             <ConcordiumWalletButton wallet={wallet} onConnect={connectWallet} compact />
           </div>
         </header>
