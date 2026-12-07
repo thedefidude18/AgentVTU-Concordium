@@ -783,10 +783,7 @@ export default function ProductExperience() {
             />
           )}
           {activePage === "create-agent" && (
-            <>
-              <PageHeading eyebrow="AGENT ONBOARDING" title="Create & Register Agent" description="Verify your Concordium ID once, then create and register accountable A2A agents on Concordium testnet." />
-              <ConcordiumIdentityOnboarding wallet={wallet} providerRef={providerRef} onConnect={connectWallet} mode="create" onNavigate={navigate} />
-            </>
+            <ConcordiumIdentityOnboarding wallet={wallet} providerRef={providerRef} onConnect={connectWallet} mode="create" onNavigate={navigate} />
           )}
           {activePage === "profile" && <Profile wallet={wallet} providerRef={providerRef} onConnect={connectWallet} walletStatus={wallet.status} onNavigate={navigate} />}
           {activePage === "registry" && (

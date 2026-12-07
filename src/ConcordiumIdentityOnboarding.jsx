@@ -4,10 +4,10 @@ import { detectConcordiumWallet } from "./concordium-wallet.js";
 const USER_ID_STORAGE_KEY = "agentvtu.userId";
 
 const PURPOSE_OPTIONS = [
-  { id: "airtime", label: "Airtime Agent", hint: "Mobile top-ups" },
-  { id: "shopping", label: "Shopping Agent", hint: "Merchant checkout" },
-  { id: "gift-cards", label: "Gift Card Agent", hint: "Digital gift cards" },
-  { id: "bills", label: "Bill Payment Agent", hint: "Utilities & TV" },
+  { id: "airtime", label: "Airtime" },
+  { id: "shopping", label: "Shopping" },
+  { id: "gift-cards", label: "Gift Cards" },
+  { id: "bills", label: "Bills & TV" },
 ];
 
 function getOrCreateUserId() {
@@ -69,6 +69,8 @@ export default function ConcordiumIdentityOnboarding({
   const user = statusData?.user;
   const agents = statusData?.agents || [];
   const isHumanVerified = user?.concordium_identity_status === "VERIFIED";
+  const hasAgent = agents.length > 0;
+  const hasActiveAgent = agents.some((a) => a.verification_status === "ACTIVE");
 
   const verifyConcordiumId = async () => {
     setBusy(true);
@@ -103,7 +105,7 @@ export default function ConcordiumIdentityOnboarding({
         }),
       });
 
-      setMessage("Concordium ID verified (18+ ZK proof). No personal identity data was stored.");
+      setMessage("Concordium ID verified. You can now create and register agents.");
       await refreshStatus();
     } catch (err) {
       setError(err?.message || "Concordium ID verification failed.");
@@ -129,7 +131,7 @@ export default function ConcordiumIdentityOnboarding({
         }),
       });
       setAgentName("");
-      setMessage(`Created ${created.agent.name} (${created.agent.verification_status}). Register its Agent Card on Concordium testnet to activate.`);
+      setMessage(`Created ${created.agent.name}. Paste its CIS-2 badge token below to activate.`);
       await refreshStatus();
     } catch (err) {
       setError(err?.message || "Could not create agent.");
@@ -162,7 +164,7 @@ export default function ConcordiumIdentityOnboarding({
           agentId,
         }),
       });
-      setMessage(`Agent ${verified.agent.name} is now ACTIVE and verified on Concordium testnet.`);
+      setMessage(`${verified.agent.name} is now ACTIVE on Concordium testnet.`);
       await refreshStatus();
     } catch (err) {
       setError(err?.message || "Could not verify and activate agent.");
@@ -187,7 +189,7 @@ export default function ConcordiumIdentityOnboarding({
           amountNgn: 500,
         }),
       });
-      setMessage(`Authorized by middleware: ${res.agent.name} executed ${res.capability} (₦${res.amountNgn}).`);
+      setMessage(`Middleware authorized ${res.agent.name} (${res.capability}).`);
     } catch (err) {
       setError(`Blocked by middleware: ${err.message}`);
     } finally {
@@ -195,175 +197,207 @@ export default function ConcordiumIdentityOnboarding({
     }
   };
 
+  const step1State = wallet.account ? "done" : "current";
+  const step2State = isHumanVerified ? "done" : wallet.account ? "current" : "";
+  const step3State = hasAgent ? "done" : isHumanVerified ? "current" : "";
+  const step4State = hasActiveAgent ? "done" : hasAgent ? "current" : "";
+  const shortOwner = (wallet.account || user?.concordium_account)
+    ? `${(wallet.account || user?.concordium_account).slice(0, 10)}…${(wallet.account || user?.concordium_account).slice(-6)}`
+    : "Not connected";
+
   return (
-    <section className="product-section onboarding-stack">
-      {(mode === "all" || mode === "profile" || !isHumanVerified) && (
-        <article className="product-panel onboarding-card">
-          <div className="onboarding-card-header">
-            <div>
-              <span className="product-eyebrow">STEP 1 · CONCORDIUM ID (VERIFY & ACCESS)</span>
-              <h2>{isHumanVerified ? "Verified human owner" : "Verify Concordium ID before creating agents"}</h2>
-              <p>Verify once with a zero-knowledge 18+ proof. Only verification outcomes are stored — never personal documents.</p>
-            </div>
-            <span className={`onboarding-pill ${isHumanVerified ? "verified" : "pending"}`}>
-              {user?.concordium_identity_status || "UNVERIFIED"}
-            </span>
+    <section className="product-section" style={{ marginTop: mode === "create" ? 0 : undefined }}>
+      <article className="stepper-card">
+        <div className="stepper-head">
+          <h2>{mode === "profile" ? "Concordium ID & Agents" : "Create & Register Agent"}</h2>
+          <span className={`onboarding-pill ${isHumanVerified ? "verified" : "pending"}`}>
+            {isHumanVerified ? "ID VERIFIED" : user?.concordium_identity_status || "UNVERIFIED"}
+          </span>
+        </div>
+
+        <div className="stepper-bars" aria-label="Onboarding progress">
+          <div className={`stepper-bar-item ${step1State}`}><div className="stepper-bar-track" /><span>Wallet</span></div>
+          <div className={`stepper-bar-item ${step2State}`}><div className="stepper-bar-track" /><span>Concordium ID</span></div>
+          <div className={`stepper-bar-item ${step3State}`}><div className="stepper-bar-track" /><span>Create Agent</span></div>
+          <div className={`stepper-bar-item ${step4State}`}><div className="stepper-bar-track" /><span>Active</span></div>
+        </div>
+
+        <div className="stepper-meta">
+          <div className="stepper-meta-row">
+            <span>Owner</span>
+            <code>{shortOwner}</code>
           </div>
-
-          {user?.concordium_account && (
-            <div className="onboarding-account-bar">
-              <span>Verified owner account</span>
-              <code>{user.concordium_account}</code>
-            </div>
-          )}
-
-          <div className="onboarding-actions">
-            {!wallet.account && (
-              <button type="button" className="product-outline-button" onClick={onConnect} disabled={busy}>
-                Connect Concordium Wallet
-              </button>
-            )}
-            <button
-              type="button"
-              className="product-primary-button"
-              onClick={verifyConcordiumId}
-              disabled={busy || !wallet.account || isHumanVerified}
-            >
-              {isHumanVerified ? "Concordium ID Verified" : busy ? "Verifying…" : "Verify Concordium ID (ZK Proof)"}
-            </button>
-            {mode === "profile" && isHumanVerified && onNavigate && (
-              <button type="button" className="product-outline-button" onClick={() => onNavigate("create-agent")}>
-                + Create New Agent
-              </button>
-            )}
+          <div className="stepper-meta-row">
+            <span>Network</span>
+            <strong>Concordium Testnet</strong>
           </div>
-        </article>
-      )}
-
-      {(mode === "all" || mode === "create") && (
-        <article className="product-panel onboarding-card">
-          <div className="onboarding-card-header">
-            <div>
-              <span className="product-eyebrow">STEP 2 · CREATE & REGISTER AGENTS</span>
-              <h2>Accountable A2A Agents</h2>
-              <p>Each agent gets its own A2A Agent Card and independent CIS-8004 badge on Concordium testnet.</p>
-            </div>
-            <span className={`onboarding-pill ${isHumanVerified ? "verified" : ""}`}>
-              {isHumanVerified ? "READY TO CREATE" : "LOCKED"}
-            </span>
+          <div className="stepper-meta-row">
+            <span>Privacy</span>
+            <strong>Zero-knowledge proof · zero PII stored</strong>
           </div>
+        </div>
 
-          <form className="onboarding-form" onSubmit={createAgent}>
-            <label className="product-field">
-              <span>Agent name</span>
-              <input
-                className="onboarding-input"
-                type="text"
-                placeholder="e.g. Shopping Agent, Airtime Agent, Gift Card Agent"
-                value={agentName}
-                onChange={(e) => setAgentName(e.target.value)}
-                disabled={!isHumanVerified || busy}
-              />
-            </label>
-
-            <div className="product-field">
-              <span>Agent capability profile</span>
-              <div className="onboarding-purpose-grid">
-                {PURPOSE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    className={`onboarding-purpose-chip${agentPurpose === opt.id ? " selected" : ""}`}
-                    onClick={() => setAgentPurpose(opt.id)}
-                    disabled={!isHumanVerified || busy}
-                    aria-pressed={agentPurpose === opt.id}
-                  >
-                    <strong>{opt.label}</strong>
-                    <small>{opt.hint}</small>
+        <div className="stepper-timeline">
+          <div className={`stepper-step ${step1State}`}>
+            <div className="stepper-rail">
+              <span className="stepper-dot">{wallet.account ? "✓" : ""}</span>
+              <span className="stepper-line" />
+            </div>
+            <div className="stepper-body">
+              <div className="stepper-body-head">
+                <strong>Connect Concordium Wallet</strong>
+                {!wallet.account && (
+                  <button type="button" className="product-outline-button" onClick={onConnect} disabled={busy}>
+                    Connect Wallet
                   </button>
-                ))}
+                )}
               </div>
+              <p className="stepper-body-sub">
+                {wallet.account ? `Connected to ${shortOwner}` : "Authorize your testnet owner account in Concordium Wallet for Web."}
+              </p>
             </div>
-
-            {!isHumanVerified && (
-              <div className="onboarding-lock-banner">
-                Agent creation is locked until your Concordium ID human verification is complete in Step 1.
-              </div>
-            )}
-
-            <div className="onboarding-actions">
-              <button
-                type="submit"
-                className="product-primary-button"
-                disabled={!isHumanVerified || busy || agentName.trim().length < 2}
-              >
-                Create Agent
-              </button>
-            </div>
-          </form>
-        </article>
-      )}
-
-      {agents.length > 0 && (
-        <article className="product-panel onboarding-card">
-          <div className="onboarding-card-header">
-            <div>
-              <span className="product-eyebrow">YOUR ACCOUNTABLE AGENTS</span>
-              <h2>Registered & Pending Agents ({agents.length})</h2>
-            </div>
-            {mode === "profile" && onNavigate && (
-              <button type="button" className="product-outline-button" onClick={() => onNavigate("create-agent")}>
-                + Create Agent
-              </button>
-            )}
           </div>
 
-          <div className="onboarding-stack">
-            {agents.map((agent) => (
-              <div key={agent.id} className="onboarding-agent-item">
-                <div className="onboarding-agent-top">
-                  <div>
-                    <strong>{agent.name}</strong> <span style={{ color: "var(--muted)" }}>· {agent.purpose}</span>
+          <div className={`stepper-step ${step2State}`}>
+            <div className="stepper-rail">
+              <span className="stepper-dot">{isHumanVerified ? "✓" : ""}</span>
+              <span className="stepper-line" />
+            </div>
+            <div className="stepper-body">
+              <div className="stepper-body-head">
+                <strong>Verify Concordium ID</strong>
+                {!isHumanVerified && (
+                  <button
+                    type="button"
+                    className="product-primary-button"
+                    onClick={verifyConcordiumId}
+                    disabled={busy || !wallet.account}
+                  >
+                    {busy ? "Verifying…" : "Verify (ZK Proof)"}
+                  </button>
+                )}
+              </div>
+              <p className="stepper-body-sub">
+                {isHumanVerified ? "Verified human owner on Concordium testnet." : "One-time zero-knowledge compliance proof."}
+              </p>
+            </div>
+          </div>
+
+          <div className={`stepper-step ${step3State}`}>
+            <div className="stepper-rail">
+              <span className="stepper-dot">{hasAgent ? "✓" : ""}</span>
+              <span className="stepper-line" />
+            </div>
+            <div className="stepper-body">
+              <div className="stepper-body-head">
+                <strong>Create Accountable Agent</strong>
+                {mode === "profile" && isHumanVerified && onNavigate && (
+                  <button type="button" className="product-outline-button" onClick={() => onNavigate("create-agent")}>
+                    Open Form
+                  </button>
+                )}
+              </div>
+              {(mode === "all" || mode === "create") && (
+                <form className="onboarding-form" onSubmit={createAgent}>
+                  <input
+                    className="onboarding-input"
+                    type="text"
+                    placeholder="Agent name (e.g. Airtime Agent, Gift Card Agent)"
+                    value={agentName}
+                    onChange={(e) => setAgentName(e.target.value)}
+                    disabled={!isHumanVerified || busy}
+                  />
+                  <div className="stepper-chip-row">
+                    {PURPOSE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className={`stepper-chip${agentPurpose === opt.id ? " selected" : ""}`}
+                        onClick={() => setAgentPurpose(opt.id)}
+                        disabled={!isHumanVerified || busy}
+                        aria-pressed={agentPurpose === opt.id}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
-                  <span className={`onboarding-pill ${agent.verification_status === "ACTIVE" ? "active" : "pending"}`}>
-                    {agent.verification_status}
-                  </span>
-                </div>
-                <div className="onboarding-agent-meta">
-                  <a href={`/api/agent-card?agentId=${encodeURIComponent(agent.id)}`} target="_blank" rel="noreferrer">
-                    View Agent Card
-                  </a>
-                  {agent.concordium_registry_token && (
-                    <span>Badge: <code>{agent.concordium_registry_token}</code></span>
-                  )}
-                </div>
-                {agent.verification_status !== "ACTIVE" && (
-                  <div className="onboarding-agent-activate">
-                    <input
-                      className="onboarding-input"
-                      type="text"
-                      placeholder="Paste CIS-2 badge token (e.g. JyP9WyvuUqADHx4rPBHnd)"
-                      value={tokenInputs[agent.id] || agent.concordium_registry_token || ""}
-                      onChange={(e) => setTokenInputs((prev) => ({ ...prev, [agent.id]: e.target.value }))}
-                    />
-                    <button type="button" className="product-outline-button" onClick={() => submitAndActivate(agent.id)} disabled={busy}>
-                      Verify & Activate
+                  <div className="onboarding-actions">
+                    <button
+                      type="submit"
+                      className="product-primary-button"
+                      disabled={!isHumanVerified || busy || agentName.trim().length < 2}
+                    >
+                      Create Agent
                     </button>
                   </div>
-                )}
-                <div className="onboarding-actions">
-                  <button type="button" className="product-outline-button" onClick={() => testProtectedExecution(agent.id)} disabled={busy}>
-                    Test Protected Execution (Airtime ₦500)
-                  </button>
-                </div>
-              </div>
-            ))}
+                </form>
+              )}
+              {!isHumanVerified && (
+                <p className="stepper-body-sub">Complete Concordium ID verification above to unlock agent creation.</p>
+              )}
+            </div>
           </div>
-        </article>
-      )}
 
-      {message && <div className="product-panel" style={{ padding: "14px 18px" }} role="status">{message}</div>}
-      {error && <div className="product-wallet-alert" role="alert">{error}</div>}
+          <div className={`stepper-step ${step4State}`}>
+            <div className="stepper-rail">
+              <span className="stepper-dot">{hasActiveAgent ? "✓" : ""}</span>
+            </div>
+            <div className="stepper-body">
+              <div className="stepper-body-head">
+                <strong>Register & Activate ({agents.length})</strong>
+              </div>
+              {agents.length === 0 ? (
+                <p className="stepper-body-sub">Created agents appear here for CIS-8004 badge activation.</p>
+              ) : (
+                <div className="onboarding-stack">
+                  {agents.map((agent) => (
+                    <div key={agent.id} className="onboarding-agent-item">
+                      <div className="onboarding-agent-top">
+                        <div>
+                          <strong>{agent.name}</strong> <span style={{ color: "var(--muted)" }}>· {agent.purpose}</span>
+                        </div>
+                        <span className={`onboarding-pill ${agent.verification_status === "ACTIVE" ? "active" : "pending"}`}>
+                          {agent.verification_status}
+                        </span>
+                      </div>
+                      <div className="onboarding-agent-meta">
+                        <a href={`/api/agent-card?agentId=${encodeURIComponent(agent.id)}`} target="_blank" rel="noreferrer">
+                          Agent Card
+                        </a>
+                        {agent.concordium_registry_token && (
+                          <span>Badge: <code>{agent.concordium_registry_token}</code></span>
+                        )}
+                      </div>
+                      {agent.verification_status !== "ACTIVE" && (
+                        <div className="onboarding-agent-activate">
+                          <input
+                            className="onboarding-input"
+                            type="text"
+                            placeholder="Paste CIS-2 badge token (e.g. JyP9WyvuUqADHx4rPBHnd)"
+                            value={tokenInputs[agent.id] || agent.concordium_registry_token || ""}
+                            onChange={(e) => setTokenInputs((prev) => ({ ...prev, [agent.id]: e.target.value }))}
+                          />
+                          <button type="button" className="product-outline-button" onClick={() => submitAndActivate(agent.id)} disabled={busy}>
+                            Verify & Activate
+                          </button>
+                        </div>
+                      )}
+                      <div className="onboarding-actions">
+                        <button type="button" className="product-text-button" onClick={() => testProtectedExecution(agent.id)} disabled={busy}>
+                          Test Middleware Execution →
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {message && <div className="onboarding-account-bar" role="status">{message}</div>}
+        {error && <div className="product-wallet-alert" role="alert">{error}</div>}
+      </article>
     </section>
   );
 }

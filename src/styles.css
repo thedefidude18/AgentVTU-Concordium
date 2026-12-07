@@ -542,6 +542,226 @@ code {
   }
 }
 
+.stepper-card {
+  max-width: 720px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 26px;
+  box-shadow: 0 10px 30px rgba(23, 35, 56, 0.04);
+  display: grid;
+  gap: 20px;
+}
+
+.stepper-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.stepper-head h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.stepper-bars {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stepper-bar-item {
+  display: grid;
+  gap: 6px;
+}
+
+.stepper-bar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: #e9eef6;
+}
+
+.stepper-bar-item.done .stepper-bar-track,
+.stepper-bar-item.current .stepper-bar-track {
+  background: var(--blue);
+}
+
+.stepper-bar-item span {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.stepper-bar-item.done span,
+.stepper-bar-item.current span {
+  color: var(--ink);
+}
+
+.stepper-meta {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.stepper-meta-row {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  font-size: 0.9rem;
+}
+
+.stepper-meta-row span {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.stepper-timeline {
+  display: grid;
+  gap: 0;
+}
+
+.stepper-step {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr);
+  gap: 14px;
+}
+
+.stepper-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.stepper-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  border: 2px solid #d5deeb;
+  background: #fff;
+  color: #fff;
+  font-size: 0.76rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.stepper-step.done .stepper-dot {
+  border-color: var(--blue);
+  background: var(--blue);
+}
+
+.stepper-step.current .stepper-dot {
+  border-color: var(--blue);
+  background: #fff;
+  box-shadow: 0 0 0 4px rgba(45, 98, 255, 0.12);
+}
+
+.stepper-step.current .stepper-dot::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--blue);
+}
+
+.stepper-line {
+  width: 2px;
+  flex: 1;
+  min-height: 22px;
+  background: #e4e9f1;
+  margin: 4px 0;
+}
+
+.stepper-step.done .stepper-line {
+  background: var(--blue);
+}
+
+.stepper-body {
+  padding-bottom: 20px;
+  display: grid;
+  gap: 10px;
+}
+
+.stepper-step:last-child .stepper-body {
+  padding-bottom: 0;
+}
+
+.stepper-body-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.stepper-body-head strong {
+  font-size: 0.98rem;
+  color: var(--ink);
+}
+
+.stepper-body-sub {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+.stepper-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stepper-chip {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: none;
+  background: #f0f3f8;
+  color: #4b5c73;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.stepper-chip.selected {
+  background: var(--blue);
+  color: #fff;
+}
+
+.stepper-chip:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .stepper-card {
+    padding: 18px;
+    border-radius: 16px;
+  }
+
+  .stepper-bars {
+    gap: 6px;
+  }
+
+  .stepper-bar-item span {
+    font-size: 0.7rem;
+  }
+
+  .stepper-meta-row {
+    grid-template-columns: 100px minmax(0, 1fr);
+    font-size: 0.84rem;
+  }
+}
+
 button,
 input {
   font: inherit;
