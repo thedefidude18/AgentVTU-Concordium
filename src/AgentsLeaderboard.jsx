@@ -61,7 +61,7 @@ export default function AgentsLeaderboard({ onOpenProfile, onOpenRegistry }) {
 
   return (
     <section className="product-section" style={{ marginTop: 0 }}>
-      <article className="product-panel leaderboard-shell">
+      <div className="leaderboard-shell">
         <div className="leaderboard-toolbar">
           <div className="leaderboard-search">
             <svg className="leaderboard-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
@@ -169,12 +169,12 @@ export default function AgentsLeaderboard({ onOpenProfile, onOpenRegistry }) {
                         </td>
                         <td><strong>{agent.authorized_ops ?? 0}</strong></td>
                         <td>
-                          <a className="product-outline-button" href={registryUrl} target="_blank" rel="noreferrer">
+                          <a className="product-text-button" href={registryUrl} target="_blank" rel="noreferrer">
                             Registry
                           </a>
                         </td>
                         <td>
-                          <a className="product-outline-button" href={agent.agent_card_url} target="_blank" rel="noreferrer">
+                          <a className="product-text-button" href={agent.agent_card_url} target="_blank" rel="noreferrer">
                             Agent Card
                           </a>
                         </td>
@@ -221,7 +221,7 @@ export default function AgentsLeaderboard({ onOpenProfile, onOpenRegistry }) {
             </div>
           </>
         )}
-      </article>
+      </div>
     </section>
   );
 }

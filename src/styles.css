@@ -244,9 +244,12 @@ code {
 }
 
 .leaderboard-shell {
-  padding: 22px;
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  background: transparent;
   display: grid;
-  gap: 16px;
+  gap: 14px;
 }
 
 .leaderboard-toolbar {
@@ -300,9 +303,9 @@ code {
 .leaderboard-tab {
   height: 36px;
   padding: 0 14px;
-  border: 1px solid var(--line);
+  border: none;
   border-radius: 999px;
-  background: #fff;
+  background: transparent;
   color: var(--muted);
   font-size: 0.86rem;
   font-weight: 600;
@@ -310,7 +313,6 @@ code {
 }
 
 .leaderboard-tab.active {
-  border-color: var(--blue);
   background: var(--blue-soft);
   color: var(--blue-dark);
 }
