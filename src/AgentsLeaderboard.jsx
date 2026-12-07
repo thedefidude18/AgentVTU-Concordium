@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 const USER_ID_STORAGE_KEY = "agentvtu.userId";
 
@@ -14,6 +14,8 @@ export default function AgentsLeaderboard({ onOpenProfile }) {
   const [agents, setAgents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
   const currentUserId = readUserId();
 
   const loadLeaderboard = useCallback(async () => {
@@ -35,82 +37,158 @@ export default function AgentsLeaderboard({ onOpenProfile }) {
     loadLeaderboard();
   }, [loadLeaderboard]);
 
+  const filteredAgents = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return agents.filter((agent) => {
+      if (filter === "active" && agent.verification_status !== "ACTIVE") return false;
+      if (filter === "mine" && (!currentUserId || agent.user_id !== currentUserId)) return false;
+      if (!q) return true;
+      return (
+        String(agent.name || "").toLowerCase().includes(q) ||
+        String(agent.purpose || "").toLowerCase().includes(q) ||
+        String(agent.concordium_registry_token || "").toLowerCase().includes(q) ||
+        String(agent.concordium_account || "").toLowerCase().includes(q)
+      );
+    });
+  }, [agents, filter, query, currentUserId]);
+
+  const rankClass = (index) => (index === 0 ? "top-1" : index === 1 ? "top-2" : index === 2 ? "top-3" : "");
+
   return (
-    <section className="product-section" style={{ display: "grid", gap: "16px" }}>
-      <article className="product-panel" style={{ padding: "22px", display: "grid", gap: "14px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px" }}>
-          <div>
-            <span className="product-eyebrow">LEADERBOARD & PLATFORM DIRECTORY</span>
-            <h2 style={{ margin: "4px 0 0" }}>Registered & Onboarding Agents</h2>
+    <section className="product-section">
+      <article className="product-panel leaderboard-shell">
+        <div className="leaderboard-toolbar">
+          <div className="leaderboard-search">
+            <svg className="leaderboard-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              type="search"
+              placeholder="Search agents, badge, or owner…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
           </div>
-          <div style={{ display: "flex", gap: "10px" }}>
+
+          <div className="leaderboard-filters">
+            <button type="button" className={`leaderboard-tab${filter === "all" ? " active" : ""}`} onClick={() => setFilter("all")}>
+              All ({agents.length})
+            </button>
+            <button type="button" className={`leaderboard-tab${filter === "active" ? " active" : ""}`} onClick={() => setFilter("active")}>
+              Active
+            </button>
+            <button type="button" className={`leaderboard-tab${filter === "mine" ? " active" : ""}`} onClick={() => setFilter("mine")}>
+              My Agents
+            </button>
             <button type="button" className="product-outline-button" onClick={loadLeaderboard} disabled={loading}>
-              {loading ? "Refreshing..." : "Refresh"}
+              {loading ? "Refreshing…" : "Refresh"}
             </button>
             <button type="button" className="product-primary-button" onClick={onOpenProfile}>
-              Manage My Agents
+              + Create Agent
             </button>
           </div>
         </div>
 
         {error && <div className="product-wallet-alert" role="alert">{error}</div>}
 
-        {!loading && agents.length === 0 && (
-          <p style={{ margin: 0 }}>No agents registered yet. Verify Concordium ID in Profile to register the first agent.</p>
-        )}
+        {!loading && filteredAgents.length === 0 ? (
+          <div className="product-empty-state">
+            <strong>No matching agents</strong>
+            <p>Verify Concordium ID and create your first accountable agent to appear on the leaderboard.</p>
+          </div>
+        ) : (
+          <>
+            <div className="leaderboard-table-wrap">
+              <table className="leaderboard-table">
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>Agent</th>
+                    <th>Owner</th>
+                    <th>Badge Token</th>
+                    <th>Status</th>
+                    <th>Verified Ops</th>
+                    <th>Card</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredAgents.map((agent, index) => {
+                    const isMine = currentUserId && agent.user_id === currentUserId;
+                    const shortOwner = agent.concordium_account
+                      ? `${agent.concordium_account.slice(0, 8)}…${agent.concordium_account.slice(-6)}`
+                      : "Unlinked";
+                    const initial = String(agent.name || "A").trim().charAt(0).toUpperCase();
+                    return (
+                      <tr key={agent.id} className={isMine ? "is-mine" : ""}>
+                        <td>
+                          <span className={`leaderboard-rank ${rankClass(index)}`}>{index + 1}</span>
+                        </td>
+                        <td>
+                          <div className="leaderboard-agent-cell">
+                            <span className="leaderboard-avatar">{initial}</span>
+                            <div>
+                              <div className="leaderboard-agent-name">
+                                <strong>{agent.name}</strong>
+                                {agent.verification_status === "ACTIVE" && (
+                                  <span className="leaderboard-verified-dot" title="Verified by Concordium">✓</span>
+                                )}
+                                {isMine && <span className="leaderboard-mine-tag">YOU</span>}
+                              </div>
+                              <div className="leaderboard-sub">{agent.purpose}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td><code>{shortOwner}</code></td>
+                        <td><code>{agent.concordium_registry_token || "Pending"}</code></td>
+                        <td>
+                          <span className={`onboarding-pill ${agent.verification_status === "ACTIVE" ? "active" : "pending"}`}>
+                            {agent.verification_status}
+                          </span>
+                        </td>
+                        <td><strong>{agent.authorized_ops ?? 0}</strong></td>
+                        <td>
+                          <a className="product-outline-button" href={agent.agent_card_url} target="_blank" rel="noreferrer">
+                            Agent Card
+                          </a>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
 
-        <div style={{ display: "grid", gap: "12px" }}>
-          {agents.map((agent, index) => {
-            const isMine = currentUserId && agent.user_id === currentUserId;
-            const shortOwner = agent.concordium_account
-              ? `${agent.concordium_account.slice(0, 10)}…${agent.concordium_account.slice(-6)}`
-              : "Unlinked";
-            return (
-              <div
-                key={agent.id}
-                style={{
-                  border: isMine ? "2px solid #2d62ff" : "1px solid var(--line)",
-                  background: isMine ? "#f4f7ff" : "#fff",
-                  borderRadius: "12px",
-                  padding: "16px",
-                  display: "grid",
-                  gap: "8px",
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                    <strong style={{ fontSize: "1.1rem", color: "#2d62ff" }}>#{index + 1}</strong>
-                    <strong style={{ fontSize: "1.05rem" }}>{agent.name}</strong>
-                    <span style={{ fontSize: "0.9rem", color: "var(--muted)" }}>· {agent.purpose}</span>
-                    {isMine && (
-                      <span style={{ background: "#2d62ff", color: "#fff", fontSize: "0.78rem", fontWeight: 700, padding: "2px 8px", borderRadius: "999px" }}>
-                        YOUR AGENT
-                      </span>
-                    )}
+            <div className="leaderboard-mobile-list">
+              {filteredAgents.map((agent, index) => {
+                const isMine = currentUserId && agent.user_id === currentUserId;
+                const initial = String(agent.name || "A").trim().charAt(0).toUpperCase();
+                return (
+                  <div key={agent.id} className={`leaderboard-mobile-row${isMine ? " is-mine" : ""}`}>
+                    <div className="leaderboard-mobile-left">
+                      <span className={`leaderboard-rank ${rankClass(index)}`}>{index + 1}</span>
+                      <span className="leaderboard-avatar">{initial}</span>
+                      <div>
+                        <div className="leaderboard-agent-name">
+                          <strong>{agent.name}</strong>
+                          {agent.verification_status === "ACTIVE" && (
+                            <span className="leaderboard-verified-dot">✓</span>
+                          )}
+                          {isMine && <span className="leaderboard-mine-tag">YOU</span>}
+                        </div>
+                        <div className="leaderboard-sub">{agent.purpose}</div>
+                      </div>
+                    </div>
+                    <div className="leaderboard-mobile-right">
+                      <strong>{agent.authorized_ops ?? 0} ops</strong>
+                      <span className="leaderboard-sub">{agent.verification_status}</span>
+                    </div>
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                    <span>Verified ops: <strong>{agent.authorized_ops ?? 0}</strong></span>
-                    <span style={{
-                      fontWeight: 700,
-                      padding: "3px 10px",
-                      borderRadius: "999px",
-                      fontSize: "0.85rem",
-                      background: agent.verification_status === "ACTIVE" ? "#e6f7ee" : "#eef2f8",
-                      color: agent.verification_status === "ACTIVE" ? "#0f7b4b" : "#3a4a5e",
-                    }}>
-                      {agent.verification_status}
-                    </span>
-                  </div>
-                </div>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: "16px", fontSize: "0.92rem", color: "var(--muted)" }}>
-                  <span>Owner: <code>{shortOwner}</code></span>
-                  <span>Badge: <code>{agent.concordium_registry_token || "Pending registration"}</code></span>
-                  <a href={agent.agent_card_url} target="_blank" rel="noreferrer">Agent Card</a>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+                );
+              })}
+            </div>
+          </>
+        )}
       </article>
     </section>
   );

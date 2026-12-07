@@ -243,6 +243,248 @@ code {
   height: 42px;
 }
 
+.leaderboard-shell {
+  padding: 22px;
+  display: grid;
+  gap: 16px;
+}
+
+.leaderboard-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.leaderboard-search {
+  position: relative;
+  flex: 1 1 240px;
+  max-width: 360px;
+}
+
+.leaderboard-search input {
+  width: 100%;
+  height: 42px;
+  padding: 0 14px 0 38px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f8faff;
+  color: var(--ink);
+  font-size: 0.94rem;
+}
+
+.leaderboard-search input:focus {
+  border-color: var(--blue);
+  background: #fff;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(45, 98, 255, 0.14);
+}
+
+.leaderboard-search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.leaderboard-filters {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.leaderboard-tab {
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.leaderboard-tab.active {
+  border-color: var(--blue);
+  background: var(--blue-soft);
+  color: var(--blue-dark);
+}
+
+.leaderboard-table-wrap {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.leaderboard-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.leaderboard-table thead {
+  background: var(--blue-soft);
+}
+
+.leaderboard-table th {
+  padding: 12px 16px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #344a75;
+}
+
+.leaderboard-table td {
+  padding: 14px 16px;
+  border-top: 1px solid var(--line);
+  vertical-align: middle;
+  font-size: 0.94rem;
+}
+
+.leaderboard-table tbody tr:hover {
+  background: #f9fbff;
+}
+
+.leaderboard-table tbody tr.is-mine {
+  background: #f4f7ff;
+}
+
+.leaderboard-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.leaderboard-rank.top-1 {
+  background: #fff4d6;
+  color: #b57700;
+}
+
+.leaderboard-rank.top-2 {
+  background: #eef2f7;
+  color: #4f5f75;
+}
+
+.leaderboard-rank.top-3 {
+  background: #ffece0;
+  color: #b45309;
+}
+
+.leaderboard-agent-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.leaderboard-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 0.95rem;
+  color: #fff;
+  background: linear-gradient(135deg, #1948c8, #5881ff);
+  flex-shrink: 0;
+}
+
+.leaderboard-agent-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.leaderboard-verified-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--blue);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.leaderboard-mine-tag {
+  background: var(--blue);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+
+.leaderboard-sub {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.leaderboard-mobile-list {
+  display: none;
+}
+
+@media (max-width: 820px) {
+  .leaderboard-table-wrap {
+    display: none;
+  }
+
+  .leaderboard-mobile-list {
+    display: grid;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    background: #fff;
+  }
+
+  .leaderboard-mobile-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 14px;
+    border-top: 1px solid var(--line);
+  }
+
+  .leaderboard-mobile-row:first-child {
+    border-top: none;
+  }
+
+  .leaderboard-mobile-row.is-mine {
+    background: #f4f7ff;
+  }
+
+  .leaderboard-mobile-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .leaderboard-mobile-right {
+    text-align: right;
+    flex-shrink: 0;
+    display: grid;
+    gap: 2px;
+  }
+}
+
 button,
 input {
   font: inherit;
