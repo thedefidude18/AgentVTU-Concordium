@@ -144,8 +144,17 @@ function ConcordiumWalletButton({ wallet, onConnect, compact = false }) {
 }
 
 function Dashboard({ wallet, onConnect, navigate, openService }) {
-  const account = wallet.account ? `${wallet.account.slice(0, 12)}…${wallet.account.slice(-8)}` : "Connect your Concordium Web Wallet";
+  const shortAccount = wallet.account ? `${wallet.account.slice(0, 8)}…${wallet.account.slice(-6)}` : "Not connected";
   const [orders, setOrders] = useState([]);
+  const [topAgents, setTopAgents] = useState([]);
+  const displayName = (() => {
+    try {
+      return window.localStorage.getItem("agentvtu.profileName") || "Concordium User";
+    } catch {
+      return "Concordium User";
+    }
+  })();
+  const avatarUrl = `https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(wallet.account || displayName)}`;
 
   useEffect(() => {
     const userId = (() => {
@@ -155,87 +164,89 @@ function Dashboard({ wallet, onConnect, navigate, openService }) {
         return "";
       }
     })();
-    if (!userId) return;
-    fetch(`/api/vtu-purchase?userId=${encodeURIComponent(userId)}`, { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : { orders: [] }))
-      .then((d) => setOrders(Array.isArray(d.orders) ? d.orders : []))
+    if (userId) {
+      fetch(`/api/vtu-purchase?userId=${encodeURIComponent(userId)}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : { orders: [] }))
+        .then((d) => setOrders(Array.isArray(d.orders) ? d.orders : []))
+        .catch(() => {});
+    }
+    fetch("/api/agents?scope=leaderboard", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : { agents: [] }))
+      .then((d) => setTopAgents(Array.isArray(d.agents) ? d.agents.slice(0, 3) : []))
       .catch(() => {});
   }, []);
 
   const totalSpent = orders
     .filter((o) => o.payment_status === "SETTLED")
     .reduce((sum, o) => sum + Number(o.amount_ngn || 0), 0);
+
   return (
-    <>
-      <PageHeading
-        eyebrow="AGENTVTU WORKSPACE"
-        title="Your account at a glance"
-        description="Manage services, view your Concordium connection, and check agent verification."
-        action={<span className="product-network-pill"><i /> Concordium testnet</span>}
-      />
-
-      <section className="product-dashboard-grid" aria-label="Account overview">
-        <article className="product-wallet-card">
-          <div className="product-card-topline"><span>CONCORDIUM WALLET</span><img src={concordiumBadge} alt="" /></div>
-          <div className="product-wallet-value">{wallet.account ? "Connected" : "Not connected"}</div>
-          <div className="product-wallet-address">{account}</div>
-          <div className="product-wallet-actions">
-            {wallet.account
-              ? <button type="button" className="product-wallet-secondary" onClick={() => navigate("profile")}>View profile <Icon name="arrow" size={15} /></button>
-              : <button type="button" className="product-wallet-secondary" onClick={onConnect}>Connect wallet <Icon name="arrow" size={15} /></button>}
-            <button type="button" className="product-wallet-quiet" onClick={() => navigate("recharge")}>Open recharge</button>
+    <div className="bento-home">
+      <div className="bento-top-bar">
+        <div className="bento-greeting">
+          <img src={avatarUrl} alt={displayName} />
+          <div>
+            <strong>Hi, {displayName}</strong>
+            <small>{shortAccount}</small>
           </div>
-          <span className="product-wallet-footnote">Account access only · payments are paused</span>
-        </article>
+        </div>
+        <span className="product-network-pill"><i /> Concordium Testnet</span>
+      </div>
 
-        <article className="product-spend-card">
-          <div className="product-card-title"><span className="product-card-icon"><Icon name="shield" /></span><span>Daily service limit</span></div>
-          <div className="product-spend-amount">₦{formatNaira(totalSpent)} <small>of ₦10,000</small></div>
-          <div className="product-progress"><span style={{ width: `${Math.min(100, (totalSpent / 10000) * 100)}%` }} /></div>
-          <div className="product-spend-caption"><span>{orders.length} x402 order(s)</span><span>₦{formatNaira(Math.max(0, 10000 - totalSpent))} available</span></div>
-          <p>Settled x402 purchases on Concordium testnet appear in Recent Activity.</p>
-        </article>
+      <section className="bento-wallet-strip" aria-label="Account summary">
+        <div>
+          <small>Daily x402 Spend</small>
+          <strong>₦{formatNaira(totalSpent)} <span style={{ fontSize: "0.86rem", fontWeight: 500, opacity: 0.85 }}>/ ₦10,000</span></strong>
+        </div>
+        <div className="bento-wallet-strip-actions">
+          {!wallet.account ? (
+            <button type="button" className="product-wallet-secondary" onClick={onConnect}>Connect Wallet</button>
+          ) : (
+            <button type="button" className="product-wallet-secondary" onClick={() => navigate("create-agent")}>+ Create Agent</button>
+          )}
+          <button type="button" className="product-wallet-quiet" onClick={() => navigate("recharge")}>Recharge</button>
+        </div>
       </section>
 
-      <section className="product-section">
-        <div className="product-section-heading">
-          <div><span className="product-eyebrow">QUICK ACTIONS</span><h2>What would you like to do?</h2></div>
-          <button type="button" className="product-text-button" onClick={() => navigate("recharge")}>All services <Icon name="arrow" size={15} /></button>
-        </div>
-        <div className="product-quick-grid">
-          {["airtime", "data", "electricity", "giftcard"].map((id) => {
+      <section className="bento-service-card" aria-label="Services">
+        <div className="bento-service-grid">
+          {["airtime", "data", "electricity", "giftcard", "betting", "cable", "internet"].map((id) => {
             const service = serviceOptions[id];
             return (
-              <button type="button" className="product-quick-card" key={id} onClick={() => openService(id)}>
-                <span className={`product-quick-icon ${id}`}><Icon name={id === "airtime" ? "phone" : id === "electricity" ? "shield" : "layers"} /></span>
-                <span><strong>{service.label}</strong><small>{service.description}</small></span>
-                <Icon name="arrow" size={16} />
+              <button key={id} type="button" className="bento-service-item" onClick={() => openService(id)}>
+                <span className="bento-service-circle">
+                  <Icon name={id === "airtime" ? "phone" : id === "electricity" ? "shield" : "layers"} size={18} />
+                </span>
+                <span>{service.label}</span>
               </button>
             );
           })}
+          <button type="button" className="bento-service-item" onClick={() => navigate("agents")}>
+            <span className="bento-service-circle"><Icon name="award" size={18} /></span>
+            <span>Agents</span>
+          </button>
         </div>
       </section>
 
-      <section className="product-dashboard-lower">
-        <article className="product-panel">
-          <div className="product-section-heading">
-            <div><span className="product-eyebrow">RECENT ACTIVITY</span><h2>Your transactions</h2></div>
-            <span className="product-empty-status"><Icon name="clock" size={14} /> {orders.length > 0 ? `${orders.length} order(s)` : "No activity yet"}</span>
+      <section className="bento-lower-grid">
+        <article className="bento-panel">
+          <div className="bento-panel-head">
+            <h3>Transaction History</h3>
+            <button type="button" className="product-text-button" onClick={() => navigate("recharge")}>New order</button>
           </div>
           {orders.length === 0 ? (
             <div className="product-empty-state">
-              <span className="product-empty-icon"><Icon name="clock" size={21} /></span>
-              <strong>Nothing to show yet</strong>
-              <p>Completed x402 services and account activity will appear here.</p>
+              <strong>No transactions yet</strong>
+              <p>Settled x402 orders will appear here.</p>
             </div>
           ) : (
-            <div style={{ display: "grid", gap: "10px", marginTop: "12px" }}>
-              {orders.slice(0, 5).map((order) => (
-                <div key={order.id} style={{ border: "1px solid var(--line)", borderRadius: "10px", padding: "12px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+            <div className="bento-list">
+              {orders.slice(0, 4).map((order) => (
+                <div key={order.id} className="bento-list-row">
                   <div>
-                    <strong>{order.provider} {order.service_id}</strong> · <span style={{ color: "var(--muted)" }}>{order.recipient}</span>
-                    <div style={{ fontSize: "0.84rem", color: "var(--muted)" }}>
-                      {order.payment_status} · {order.fulfillment_status}
+                    <strong>{order.provider} {order.service_id}</strong>
+                    <div className="leaderboard-sub">
+                      {order.recipient} · {order.payment_status}
                       {order.tx_hash && (
                         <> · <a href={`https://testnet.ccdexplorer.io/transaction/${order.tx_hash}`} target="_blank" rel="noreferrer">CCDExplorer</a></>
                       )}
@@ -248,34 +259,32 @@ function Dashboard({ wallet, onConnect, navigate, openService }) {
           )}
         </article>
 
-        <article className="product-panel product-integration-panel">
-          <div className="product-section-heading">
-            <div><span className="product-eyebrow">CONCORDIUM</span><h2>Agent accountability</h2></div>
-            <img src={concordiumBadge} alt="" />
+        <article className="bento-panel">
+          <div className="bento-panel-head">
+            <h3>Top Agents</h3>
+            <button type="button" className="product-text-button" onClick={() => navigate("agents")}>View all</button>
           </div>
-          <div className="product-integration-row">
-            <span className="product-integration-mark"><Icon name="user" size={16} /></span>
-            <span><strong>Concordium ID</strong><small>Verify & Access (18+ ZK proof) live</small></span>
-            <button type="button" aria-label="Open Concordium ID" onClick={() => navigate("profile")}><Icon name="arrow" size={16} /></button>
-          </div>
-          <div className="product-integration-row">
-            <span className="product-integration-mark"><Icon name="plus" size={16} /></span>
-            <span><strong>Create & Register Agents</strong><small>Onboard accountable A2A agents</small></span>
-            <button type="button" aria-label="Create Agent" onClick={() => navigate("create-agent")}><Icon name="arrow" size={16} /></button>
-          </div>
-          <div className="product-integration-row">
-            <span className="product-integration-mark"><Icon name="award" size={16} /></span>
-            <span><strong>Agents & Leaderboard</strong><small>Platform directory & rankings</small></span>
-            <button type="button" aria-label="Open Agents Leaderboard" onClick={() => navigate("agents")}><Icon name="arrow" size={16} /></button>
-          </div>
-          <div className="product-integration-row">
-            <span className="product-integration-mark"><Icon name="shield" size={16} /></span>
-            <span><strong>Agent Registry</strong><small>Testnet badge & MCP verification</small></span>
-            <button type="button" aria-label="Open Agent Registry" onClick={() => navigate("registry")}><Icon name="arrow" size={16} /></button>
+          <div className="bento-list">
+            {topAgents.map((agent, idx) => (
+              <div key={agent.id} className="bento-list-row">
+                <div className="bento-list-left">
+                  <span className={`leaderboard-rank ${idx === 0 ? "top-1" : idx === 1 ? "top-2" : "top-3"}`}>{idx + 1}</span>
+                  <img src={`https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(agent.id || agent.name)}`} alt={agent.name} />
+                  <div>
+                    <div className="leaderboard-agent-name">
+                      <strong>{agent.name}</strong>
+                      {agent.verification_status === "ACTIVE" && <img src={concordiumBadge} alt="Verified" style={{ width: 15, height: 15 }} />}
+                    </div>
+                    <div className="leaderboard-sub">{agent.verification_status}</div>
+                  </div>
+                </div>
+                <span className="onboarding-pill active">{agent.authorized_ops ?? 0} ops</span>
+              </div>
+            ))}
           </div>
         </article>
       </section>
-    </>
+    </div>
   );
 }
 
@@ -585,88 +594,143 @@ function ServiceCatalog({ openService }) {
   );
 }
 
-function Profile({ wallet, providerRef, onConnect, walletStatus, onNavigate }) {
-  const [tab, setTab] = useState("identity");
-  const shortAccount = wallet.account ? `${wallet.account.slice(0, 10)}…${wallet.account.slice(-6)}` : "Not connected";
-  const avatarUrl = `https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(wallet.account || "AgentVTU-Owner")}`;
+function Profile({ wallet, onConnect, onNavigate }) {
+  const [displayName, setDisplayName] = useState(() => {
+    try {
+      return window.localStorage.getItem("agentvtu.profileName") || "Concordium Owner";
+    } catch {
+      return "Concordium Owner";
+    }
+  });
+  const [editing, setEditing] = useState(false);
+  const [draftName, setDraftName] = useState(displayName);
+  const [identityData, setIdentityData] = useState(null);
+
+  const userId = (() => {
+    try {
+      return window.localStorage.getItem("agentvtu.userId") || "";
+    } catch {
+      return "";
+    }
+  })();
+
+  useEffect(() => {
+    if (!userId) return;
+    fetch(`/api/identity?userId=${encodeURIComponent(userId)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setIdentityData(d))
+      .catch(() => {});
+  }, [userId]);
+
+  const agents = identityData?.agents || [];
+  const activeCount = agents.filter((a) => a.verification_status === "ACTIVE").length;
+  const idStatus = identityData?.user?.concordium_identity_status || "UNVERIFIED";
+  const shortAccount = wallet.account ? `${wallet.account.slice(0, 8)}…${wallet.account.slice(-6)}` : "Not connected";
+  const avatarUrl = `https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(wallet.account || displayName)}`;
+
+  const saveProfile = (e) => {
+    e.preventDefault();
+    const clean = draftName.trim() || "Concordium Owner";
+    setDisplayName(clean);
+    try {
+      window.localStorage.setItem("agentvtu.profileName", clean);
+    } catch {}
+    setEditing(false);
+  };
 
   return (
-    <div className="profile-v2">
-      <article className="profile-v2-hero">
-        <div className="profile-v2-banner" />
-        <div className="profile-v2-header">
-          <div className="profile-v2-identity">
-            <img className="profile-v2-avatar" src={avatarUrl} alt="Owner avatar" />
-            <div>
-              <div className="profile-v2-name">
-                <h2>{wallet.account ? "Concordium Owner" : "Guest Account"}</h2>
-                {wallet.account && <img src={concordiumBadge} alt="Connected" width={18} height={18} />}
-              </div>
-              <p className="profile-v2-sub">{shortAccount}</p>
+    <div className="bento-profile-grid">
+      <article className="bento-profile-card">
+        <img className="bento-profile-avatar" src={avatarUrl} alt={displayName} />
+        <div>
+          <div className="profile-v2-name" style={{ justifyContent: "center" }}>
+            <h2 style={{ margin: 0, fontSize: "1.18rem" }}>{displayName}</h2>
+            {idStatus === "VERIFIED" && <img src={concordiumBadge} alt="Verified" width={17} height={17} />}
+          </div>
+          <p className="profile-v2-sub">{shortAccount}</p>
+        </div>
+
+        <div className="bento-profile-stats">
+          <div className="bento-stat-box"><strong>{agents.length}</strong><small>Agents</small></div>
+          <div className="bento-stat-box"><strong>{activeCount}</strong><small>Active</small></div>
+          <div className="bento-stat-box"><strong>{idStatus === "VERIFIED" ? "Verified" : "Pending"}</strong><small>ID</small></div>
+        </div>
+
+        {editing ? (
+          <form onSubmit={saveProfile} style={{ width: "100%", display: "grid", gap: "8px" }}>
+            <input className="onboarding-input" value={draftName} onChange={(e) => setDraftName(e.target.value)} placeholder="Display name" />
+            <div style={{ display: "flex", gap: "8px", justifyContent: "center" }}>
+              <button type="submit" className="product-primary-button">Save</button>
+              <button type="button" className="product-outline-button" onClick={() => setEditing(false)}>Cancel</button>
             </div>
-          </div>
-
-          <div className="profile-v2-actions">
+          </form>
+        ) : (
+          <div style={{ width: "100%", display: "grid", gap: "8px" }}>
             {!wallet.account ? (
-              <ConcordiumWalletButton wallet={wallet} onConnect={onConnect} />
+              <button type="button" className="product-primary-button" onClick={onConnect}>Connect Wallet</button>
             ) : (
-              <button type="button" className="product-primary-button" onClick={() => onNavigate("create-agent")}>
-                + Create Agent
-              </button>
+              <button type="button" className="product-primary-button" onClick={() => onNavigate("create-agent")}>+ Create Agent</button>
             )}
-            {walletStatus === "unavailable" && (
-              <a className="product-outline-button" href={WALLET_SETUP_URL} target="_blank" rel="noreferrer">
-                Wallet Guide
-              </a>
-            )}
+            <button type="button" className="product-outline-button" onClick={() => { setDraftName(displayName); setEditing(true); }}>
+              Edit Profile
+            </button>
           </div>
-        </div>
-
-        <div className="profile-v2-tabs">
-          <button type="button" className={`leaderboard-tab${tab === "identity" ? " active" : ""}`} onClick={() => setTab("identity")}>
-            Identity & Agents
-          </button>
-          <button type="button" className={`leaderboard-tab${tab === "badge" ? " active" : ""}`} onClick={() => setTab("badge")}>
-            Badge Verifier
-          </button>
-        </div>
+        )}
       </article>
 
-      <div className="profile-v2-mobile-stats">
-        <div className="profile-v2-stat">
-          <strong>{wallet.account ? "Linked" : "Off"}</strong>
-          <small>Wallet</small>
-        </div>
-        <div className="profile-v2-stat">
-          <strong>Testnet</strong>
-          <small>Network</small>
-        </div>
-        <div className="profile-v2-stat">
-          <strong>x402</strong>
-          <small>Payments</small>
-        </div>
-      </div>
+      <div style={{ display: "grid", gap: "16px" }}>
+        <article className="bento-panel">
+          <div className="bento-panel-head">
+            <h3>My Agents ({agents.length})</h3>
+            <button type="button" className="product-text-button" onClick={() => onNavigate("create-agent")}>+ Add Agent</button>
+          </div>
+          {agents.length === 0 ? (
+            <div className="product-empty-state">
+              <strong>No agents yet</strong>
+              <p>Create your first accountable agent on Concordium testnet.</p>
+            </div>
+          ) : (
+            <div className="bento-list">
+              {agents.map((agent) => (
+                <div key={agent.id} className="bento-list-row">
+                  <div className="bento-list-left">
+                    <img src={`https://api.dicebear.com/9.x/bottts-neutral/svg?seed=${encodeURIComponent(agent.id || agent.name)}`} alt={agent.name} />
+                    <div>
+                      <div className="leaderboard-agent-name">
+                        <strong>{agent.name}</strong>
+                        {agent.verification_status === "ACTIVE" && <img src={concordiumBadge} alt="Verified" style={{ width: 15, height: 15 }} />}
+                      </div>
+                      <div className="leaderboard-sub">{agent.purpose} · <a href={`/api/agent-card?agentId=${encodeURIComponent(agent.id)}`} target="_blank" rel="noreferrer">Card</a></div>
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                    <span className={`onboarding-pill ${agent.verification_status === "ACTIVE" ? "active" : "pending"}`}>{agent.verification_status}</span>
+                    {agent.verification_status === "ACTIVE" && (
+                      <button type="button" className="product-text-button" onClick={() => onNavigate("recharge")}>Pay</button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </article>
 
-      <div className="profile-v2-mobile-menu">
-        <button type="button" className="profile-v2-menu-row" onClick={() => onNavigate("create-agent")}>
-          <span>Create & Register Agent</span>
-          <Icon name="arrow" size={15} />
-        </button>
-        <button type="button" className="profile-v2-menu-row" onClick={() => onNavigate("agents")}>
-          <span>Agents Leaderboard</span>
-          <Icon name="arrow" size={15} />
-        </button>
-        <button type="button" className="profile-v2-menu-row" onClick={() => onNavigate("recharge")}>
-          <span>Recharge & Bills</span>
-          <Icon name="arrow" size={15} />
-        </button>
+        <article className="bento-panel">
+          <div className="bento-panel-head">
+            <h3>Shortcuts</h3>
+          </div>
+          <div className="bento-list">
+            <button type="button" className="profile-v2-menu-row" style={{ border: "1px solid var(--line)", borderRadius: "12px" }} onClick={() => onNavigate("create-agent")}>
+              <span>Concordium ID & Agent Onboarding</span>
+              <Icon name="arrow" size={15} />
+            </button>
+            <button type="button" className="profile-v2-menu-row" style={{ border: "1px solid var(--line)", borderRadius: "12px" }} onClick={() => onNavigate("registry")}>
+              <span>Agent Registry Badge Verifier</span>
+              <Icon name="arrow" size={15} />
+            </button>
+          </div>
+        </article>
       </div>
-
-      {tab === "identity" ? (
-        <ConcordiumIdentityOnboarding wallet={wallet} providerRef={providerRef} onConnect={onConnect} mode="profile" onNavigate={onNavigate} />
-      ) : (
-        <ConcordiumAgentBadge />
-      )}
     </div>
   );
 }
@@ -831,7 +895,7 @@ export default function ProductExperience() {
           {activePage === "create-agent" && (
             <ConcordiumIdentityOnboarding wallet={wallet} providerRef={providerRef} onConnect={connectWallet} mode="create" onNavigate={navigate} />
           )}
-          {activePage === "profile" && <Profile wallet={wallet} providerRef={providerRef} onConnect={connectWallet} walletStatus={wallet.status} onNavigate={navigate} />}
+          {activePage === "profile" && <Profile wallet={wallet} onConnect={connectWallet} onNavigate={navigate} />}
           {activePage === "registry" && (
             <>
               <PageHeading eyebrow="CONCORDIUM TESTNET" title="Agent Registry" description="Check every agent registered to an owner account, or verify one CIS-2 badge and its Agent Card." />
