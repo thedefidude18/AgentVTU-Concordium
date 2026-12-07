@@ -49,6 +49,7 @@ export default function ConcordiumIdentityOnboarding({
   const [agentName, setAgentName] = useState("");
   const [agentPurpose, setAgentPurpose] = useState("airtime");
   const [tokenInputs, setTokenInputs] = useState({});
+  const [anchorChecks, setAnchorChecks] = useState({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -68,6 +69,39 @@ export default function ConcordiumIdentityOnboarding({
 
   const user = statusData?.user;
   const agents = statusData?.agents || [];
+
+  useEffect(() => {
+    let active = true;
+    const linkedAgents = agents.filter((agent) => agent.concordium_registry_token && agent.verification_status !== "ACTIVE");
+    if (linkedAgents.length === 0) return undefined;
+    setAnchorChecks((previous) => ({
+      ...previous,
+      ...Object.fromEntries(linkedAgents.map((agent) => [agent.id, { checking: true, anchored: false }])),
+    }));
+    Promise.all(linkedAgents.map(async (agent) => {
+      try {
+        const result = await apiJson("/api/agents", {
+          method: "POST",
+          body: JSON.stringify({ action: "check-card-anchor", userId, agentId: agent.id }),
+        });
+        return [agent.id, { checking: false, ...result }];
+      } catch (reason) {
+        return [agent.id, { checking: false, anchored: false, error: reason.message }];
+      }
+    })).then((results) => {
+      if (active) setAnchorChecks((previous) => ({ ...previous, ...Object.fromEntries(results) }));
+    });
+    return () => {
+      active = false;
+    };
+  }, [agents, userId]);
+
+  useEffect(() => {
+    const onFocus = () => refreshStatus();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshStatus]);
+
   const isHumanVerified = user?.concordium_identity_status === "VERIFIED";
   const hasAgent = agents.length > 0;
   const hasActiveAgent = agents.some((a) => a.verification_status === "ACTIVE");
@@ -131,7 +165,7 @@ export default function ConcordiumIdentityOnboarding({
         }),
       });
       setAgentName("");
-      setMessage(`Created ${created.agent.name}. Paste its CIS-2 badge token below to activate.`);
+      setMessage(`Created ${created.agent.name}. The app record is pending; register it on Concordium Testnet before linking its badge.`);
       await refreshStatus();
     } catch (err) {
       setError(err?.message || "Could not create agent.");
@@ -140,14 +174,14 @@ export default function ConcordiumIdentityOnboarding({
     }
   };
 
-  const submitAndActivate = async (agentId) => {
+  const linkBadge = async (agentId) => {
     setBusy(true);
     setError("");
     setMessage("");
     try {
       const token = (tokenInputs[agentId] || "").trim();
       if (!token) throw new Error("Enter the CIS-2 badge token address from Concordium Agent Registry.");
-      await apiJson("/api/agents", {
+      const linked = await apiJson("/api/agents", {
         method: "POST",
         body: JSON.stringify({
           action: "submit-registration",
@@ -156,6 +190,30 @@ export default function ConcordiumIdentityOnboarding({
           concordiumRegistryToken: token,
         }),
       });
+      setTokenInputs((previous) => ({ ...previous, [agentId]: "" }));
+      setMessage(`${linked.agent.name} badge linked. Next, anchor its final Agent Card with the owner wallet.`);
+      await refreshStatus();
+    } catch (err) {
+      setError(err?.message || "Could not link the Registry badge.");
+      await refreshStatus();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verifyAndActivate = async (agentId) => {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      const anchorCheck = await apiJson("/api/agents", {
+        method: "POST",
+        body: JSON.stringify({ action: "check-card-anchor", userId, agentId }),
+      });
+      setAnchorChecks((previous) => ({ ...previous, [agentId]: anchorCheck }));
+      if (!anchorCheck.anchored) {
+        throw new Error("Anchor the final Agent Card hash first, then return and retry verification.");
+      }
       const verified = await apiJson("/api/agents", {
         method: "POST",
         body: JSON.stringify({
@@ -167,7 +225,7 @@ export default function ConcordiumIdentityOnboarding({
       setMessage(`${verified.agent.name} is now ACTIVE on Concordium testnet.`);
       await refreshStatus();
     } catch (err) {
-      setError(err?.message || "Could not verify and activate agent.");
+      setError(err?.message || "Could not verify and activate the agent.");
       await refreshStatus();
     } finally {
       setBusy(false);
@@ -364,22 +422,63 @@ export default function ConcordiumIdentityOnboarding({
                         <a href={`/api/agent-card?agentId=${encodeURIComponent(agent.id)}`} target="_blank" rel="noreferrer">
                           Agent Card
                         </a>
+                        {agent.verification_status !== "ACTIVE" && !agent.concordium_registry_token && (
+                          <a href="https://testnet-agent-registry.concordium.com/" target="_blank" rel="noreferrer">
+                            Register on Testnet Registry
+                          </a>
+                        )}
                         {agent.concordium_registry_token && (
                           <span>Badge: <code>{agent.concordium_registry_token}</code></span>
                         )}
                       </div>
                       {agent.verification_status !== "ACTIVE" && (
                         <div className="onboarding-agent-activate">
-                          <input
-                            className="onboarding-input"
-                            type="text"
-                            placeholder="Paste CIS-2 badge token (e.g. JyP9WyvuUqADHx4rPBHnd)"
-                            value={tokenInputs[agent.id] || agent.concordium_registry_token || ""}
-                            onChange={(e) => setTokenInputs((prev) => ({ ...prev, [agent.id]: e.target.value }))}
-                          />
-                          <button type="button" className="product-outline-button" onClick={() => submitAndActivate(agent.id)} disabled={busy}>
-                            Verify & Activate
-                          </button>
+                          {!agent.concordium_registry_token ? (
+                            <>
+                              <label className="onboarding-agent-instruction" htmlFor={`badge-token-${agent.id}`}>
+                                Register this agent on Testnet with Metadata URL left blank, then paste its CIS-2 badge token here.
+                              </label>
+                              <input
+                                id={`badge-token-${agent.id}`}
+                                className="onboarding-input"
+                                type="text"
+                                placeholder="CIS-2 badge token"
+                                value={tokenInputs[agent.id] || ""}
+                                onChange={(e) => setTokenInputs((previous) => ({ ...previous, [agent.id]: e.target.value }))}
+                              />
+                              <button type="button" className="product-outline-button" onClick={() => linkBadge(agent.id)} disabled={busy}>
+                                Link Badge
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <div className="onboarding-agent-instruction">
+                                {anchorChecks[agent.id]?.checking
+                                  ? "Checking Registry card hash…"
+                                  : anchorChecks[agent.id]?.anchored
+                                    ? "Final card hash confirmed on-chain."
+                                    : anchorChecks[agent.id]?.error
+                                      ? `Registry check unavailable: ${anchorChecks[agent.id].error}`
+                                      : "Anchor the final card hash before activating."}
+                              </div>
+                              <a
+                                className="product-outline-button"
+                                href={`/?action=anchor-agent-card&agentId=${encodeURIComponent(agent.id)}`}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                Anchor Agent Card
+                              </a>
+                              <button
+                                type="button"
+                                className="product-outline-button"
+                                onClick={() => verifyAndActivate(agent.id)}
+                                disabled={busy || anchorChecks[agent.id]?.checking || !anchorChecks[agent.id]?.anchored}
+                              >
+                                Verify & Activate
+                              </button>
+                            </>
+                          )}
                         </div>
                       )}
                       <div className="onboarding-actions">

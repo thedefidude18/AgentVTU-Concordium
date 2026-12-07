@@ -23,9 +23,15 @@ function createTestHarness({ registryResult } = {}) {
     status: "Active",
     ownerAccount: OWNER_ACCOUNT,
     verified: true,
-    checks: { cardIntegrity: true },
+    checks: { cardIntegrity: true, ownerMatches: true, testnetContracts: true },
     issues: [],
   }));
+  const cardBuilder = async (input) => ({
+    card: { name: input.name, url: input.agent_uri },
+    canonicalJson: JSON.stringify({ name: input.name, url: input.agent_uri }),
+    metadataHashHex: "0".repeat(64),
+    tokenAddress: input.token_id == null ? null : "ccd:test",
+  });
   const service = createIdentityService({
     store,
     verifyProof: async ({ expectedChallenge }) => ({
@@ -33,6 +39,7 @@ function createTestHarness({ registryResult } = {}) {
       proofDigest: `digest_${expectedChallenge.slice(0, 12)}`,
     }),
     lookupRegistry,
+    cardBuilder,
   });
   const enforce = createAgentVerificationMiddleware({ store, lookupRegistry });
   return { store, service, enforce };
@@ -89,6 +96,79 @@ test("allows one verified human to create multiple individually registered agent
   assert.equal(events.some((e) => e.event_type === "AGENT_ACTIVATED"), true);
 });
 
+test("does not link a badge when the Registry reports a different owner", async () => {
+  const { service, store } = createTestHarness({
+    registryResult: async (token) => ({
+      lookupType: "badge",
+      tokenAddress: token,
+      tokenId: "1956",
+      network: "testnet",
+      status: "Active",
+      ownerAccount: OTHER_ACCOUNT,
+      verified: false,
+      checks: { cardIntegrity: false, ownerMatches: false, testnetContracts: true },
+      issues: [],
+    }),
+  });
+  const { challenge } = await service.createIdentityChallenge({
+    userId: "user-3",
+    concordiumAccount: OWNER_ACCOUNT,
+  });
+  await service.verifyIdentityPresentation({
+    userId: "user-3",
+    challenge,
+    presentationJson: { presentationContext: challenge },
+  });
+  const { agent } = await service.createAgent({ userId: "user-3", name: "Airtime Agent" });
+
+  await assert.rejects(
+    () => service.submitAgentRegistration({
+      userId: "user-3",
+      agentId: agent.id,
+      concordiumRegistryToken: BADGE_1,
+    }),
+    (error) => error.code === "REGISTRY_BADGE_OWNER_UNCONFIRMED",
+  );
+  assert.equal((await store.getAgentById(agent.id)).concordium_registry_token, null);
+});
+
+test("keeps a linked agent pending when its card hash has not yet been anchored", async () => {
+  const { service, store } = createTestHarness({
+    registryResult: async (token) => ({
+      lookupType: "badge",
+      tokenAddress: token,
+      tokenId: "1956",
+      network: "testnet",
+      status: "Active",
+      ownerAccount: OWNER_ACCOUNT,
+      verified: false,
+      checks: { cardIntegrity: false, ownerMatches: true, testnetContracts: true },
+      issues: [],
+    }),
+  });
+  const { challenge } = await service.createIdentityChallenge({
+    userId: "user-4",
+    concordiumAccount: OWNER_ACCOUNT,
+  });
+  await service.verifyIdentityPresentation({
+    userId: "user-4",
+    challenge,
+    presentationJson: { presentationContext: challenge },
+  });
+  const { agent } = await service.createAgent({ userId: "user-4", name: "Airtime Agent" });
+  await service.submitAgentRegistration({
+    userId: "user-4",
+    agentId: agent.id,
+    concordiumRegistryToken: BADGE_1,
+  });
+
+  await assert.rejects(
+    () => service.verifyAndActivateAgent({ userId: "user-4", agentId: agent.id }),
+    (error) => error.code === "AGENT_REGISTRY_VERIFICATION_FAILED",
+  );
+  assert.equal((await store.getAgentById(agent.id)).verification_status, AGENT_STATES.REGISTRY_PENDING);
+});
+
 test("middleware blocks pending/suspended/mismatched/over-limit agents and allows verified active agents", async () => {
   let cardIntegrityOk = true;
   let ownerOnChain = OWNER_ACCOUNT;
@@ -101,7 +181,7 @@ test("middleware blocks pending/suspended/mismatched/over-limit agents and allow
       status: "Active",
       ownerAccount: ownerOnChain,
       verified: cardIntegrityOk,
-      checks: { cardIntegrity: cardIntegrityOk },
+      checks: { cardIntegrity: cardIntegrityOk, ownerMatches: ownerOnChain === OWNER_ACCOUNT, testnetContracts: true },
       issues: [],
     }),
   });

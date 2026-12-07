@@ -243,6 +243,17 @@ code {
   height: 42px;
 }
 
+.onboarding-agent-instruction {
+  flex: 1 1 100%;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.onboarding-agent-activate a {
+  text-decoration: none;
+}
+
 .leaderboard-shell {
   padding: 0;
   border: none;

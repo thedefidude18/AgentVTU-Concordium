@@ -19,8 +19,14 @@ async function setupVerifiedActiveAgent() {
     status: "Active",
     ownerAccount: OWNER_ACCOUNT,
     verified: true,
-    checks: { cardIntegrity: true },
+    checks: { cardIntegrity: true, ownerMatches: true, testnetContracts: true },
     issues: [],
+  });
+  const cardBuilder = async (input) => ({
+    card: { name: input.name, url: input.agent_uri },
+    canonicalJson: JSON.stringify({ name: input.name, url: input.agent_uri }),
+    metadataHashHex: "0".repeat(64),
+    tokenAddress: input.token_id == null ? null : "ccd:test",
   });
   const identityService = createIdentityService({
     store,
@@ -29,6 +35,7 @@ async function setupVerifiedActiveAgent() {
       proofDigest: `digest_${expectedChallenge.slice(0, 12)}`,
     }),
     lookupRegistry,
+    cardBuilder,
   });
 
   const { challenge } = await identityService.createIdentityChallenge({

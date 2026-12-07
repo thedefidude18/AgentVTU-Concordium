@@ -74,6 +74,13 @@ export default async function handler(req, res) {
         });
         return json(res, 200, result);
       }
+      if (body.action === "check-card-anchor") {
+        const result = await service.checkAgentCardAnchor({
+          userId: body.userId,
+          agentId: body.agentId,
+        });
+        return json(res, 200, result);
+      }
       if (body.action === "set-status") {
         const result = await service.setAgentStatus({
           userId: body.userId,

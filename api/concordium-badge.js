@@ -58,6 +58,13 @@ function normalizeSingleBadgeCheck(payload, requestedAddress) {
     lookupType: "badge",
     tokenAddress: requestedAddress,
     tokenId: payload.token_id == null ? null : String(payload.token_id),
+    agentUri: typeof onChain.agent_uri === "string"
+      ? onChain.agent_uri
+      : typeof payload.agent_uri === "string" ? payload.agent_uri : null,
+    cardSha256: typeof payload.card_sha256 === "string" ? payload.card_sha256.toLowerCase() : null,
+    metadataHashHex: typeof onChain.metadata_hash_hex === "string"
+      ? onChain.metadata_hash_hex.toLowerCase()
+      : typeof payload.metadata_hash_hex === "string" ? payload.metadata_hash_hex.toLowerCase() : null,
     network: payload.network,
     queriedNetwork: typeof payload.queried_network === "string" ? payload.queried_network : null,
     status: typeof onChain.status === "string" ? onChain.status : "Unknown",

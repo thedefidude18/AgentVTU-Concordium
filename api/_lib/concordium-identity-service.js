@@ -10,6 +10,7 @@ import {
 import { HttpError } from "../_shared.js";
 import { CONCORDIUM_ADDRESS_PATTERN, lookupTestnetConcordiumBadge } from "../concordium-badge.js";
 import { getIdentityStore } from "./identity-store.js";
+import { buildOfficialAgentCard } from "./registry-card-builder.js";
 
 export const IDENTITY_STATES = Object.freeze({
   UNVERIFIED: "UNVERIFIED",
@@ -117,39 +118,55 @@ export async function verifyTestnetPresentation({ presentationJson, expectedChal
   };
 }
 
-export function buildAgentCard(agent, user, origin = DEFAULT_PUBLIC_ORIGIN) {
-  const baseCard = {
+export async function buildAgentCard(
+  agent,
+  user,
+  origin = DEFAULT_PUBLIC_ORIGIN,
+  { lookupRegistry = lookupTestnetConcordiumBadge, cardBuilder = buildOfficialAgentCard } = {},
+) {
+  const agentCardUrl = `${origin}/api/agent-card?agentId=${encodeURIComponent(agent.id)}`;
+  let tokenId = null;
+  if (agent.concordium_registry_token) {
+    const registryCheck = await lookupRegistry(agent.concordium_registry_token);
+    if (
+      registryCheck.lookupType !== "badge" ||
+      registryCheck.network !== "testnet" ||
+      registryCheck.tokenAddress !== agent.concordium_registry_token ||
+      registryCheck.status !== "Active" ||
+      registryCheck.ownerAccount !== user.concordium_account ||
+      registryCheck.checks?.ownerMatches !== true ||
+      registryCheck.checks?.testnetContracts !== true ||
+      !/^[1-9]\d*$/.test(String(registryCheck.tokenId || ""))
+    ) {
+      throw new HttpError(409, "REGISTRY_CARD_IDENTITY_UNCONFIRMED", "The Concordium Registry has not confirmed this active testnet badge and its owner.");
+    }
+    tokenId = Number(registryCheck.tokenId);
+  }
+
+  const purpose = agent.purpose || "general";
+  const skillName = purpose.replace(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  const built = await cardBuilder({
     name: agent.name,
-    description: `Accountable AgentVTU agent (${agent.purpose}). Registered on Concordium testnet and bound to a Concordium ID verified owner.`,
-    url: `${origin}/api/agent-card?agentId=${encodeURIComponent(agent.id)}`,
+    description: agent.concordium_registry_token
+      ? `Accountable AgentVTU ${purpose} agent, operated by a Concordium ID verified owner.`
+      : `Accountable AgentVTU ${purpose} agent; registration pending on Concordium testnet.`,
+    agent_uri: agentCardUrl,
+    owner_account: user.concordium_account,
+    token_id: tokenId,
+    network: "testnet",
     version: "1.0.0",
-    defaultInputModes: ["text/markdown", "application/json"],
-    defaultOutputModes: ["text/markdown", "application/json"],
-    authentication: { schemes: [] },
-    skills: [],
-    capabilities: {
-      streaming: false,
-      pushNotifications: false,
-      extensions: agent.concordium_registry_token
-        ? [{
-            uri: "https://docs.concordium.com/a2a-extensions/concordium-badge/v1",
-            description: "Verified by Concordium badge — on-chain agent identity in a CIS-8004 registry",
-            required: true,
-            params: {
-              tokenAddress: `ccd:4221332d34e1694168c2a0c0b3fd0f27/cis-2:${agent.concordium_registry_token}`,
-              owner: { account: `ccd:4221332d34e1694168c2a0c0b3fd0f27:${user.concordium_account}` },
-              verification: {
-                service: "Concordium Agent Registry",
-                verifyUrl: `https://agent-registry-mcp.concordium.com/v1/badge-check/${agent.concordium_registry_token}`,
-                mcp: `${origin}/api/mcp`,
-              },
-            },
-          }]
-        : [],
-    },
+    skills: [{
+      id: purpose,
+      name: skillName,
+      description: `Provides ${skillName.toLowerCase()} services through AgentVTU.`,
+      tags: [purpose],
+    }],
     provider: { organization: "AgentVTU", url: origin },
-  };
-  return baseCard;
+    ...(agent.concordium_registry_token
+      ? { expected_token_address: agent.concordium_registry_token }
+      : {}),
+  });
+  return { ...built, agentCardUrl };
 }
 
 export function createIdentityService({
@@ -157,6 +174,7 @@ export function createIdentityService({
   verifyProof = verifyTestnetPresentation,
   lookupRegistry = lookupTestnetConcordiumBadge,
   publicOrigin = DEFAULT_PUBLIC_ORIGIN,
+  cardBuilder = buildOfficialAgentCard,
 } = {}) {
   return {
     async getStatus(userId) {
@@ -179,6 +197,50 @@ export function createIdentityService({
         store.listEvents({ userId }),
       ]);
       return { user, agents, events };
+    },
+
+    async getAgentCard(agentId) {
+      const agent = await store.getAgentById(agentId);
+      if (!agent) throw new HttpError(404, "AGENT_NOT_FOUND", "Agent not found.");
+      const user = await store.getUserById(agent.user_id);
+      if (!user || !user.concordium_account) {
+        throw new HttpError(404, "OWNER_NOT_FOUND", "The Concordium account for this agent could not be found.");
+      }
+      return buildAgentCard(agent, user, publicOrigin, { lookupRegistry, cardBuilder });
+    },
+
+    async checkAgentCardAnchor({ userId, agentId }) {
+      const agent = await store.getAgentById(agentId);
+      if (!agent || agent.user_id !== userId) {
+        throw new HttpError(404, "AGENT_NOT_FOUND", "Agent not found for this user.");
+      }
+      if (!agent.concordium_registry_token) {
+        return { anchored: false, reason: "REGISTRY_TOKEN_MISSING" };
+      }
+      const user = await store.getUserById(userId);
+      if (!user?.concordium_account) {
+        throw new HttpError(403, "HUMAN_OWNER_NOT_VERIFIED", "A verified Concordium account is required to verify this card.");
+      }
+      const registryCheck = await lookupRegistry(agent.concordium_registry_token);
+      const anchored = registryCheck.lookupType === "badge"
+        && registryCheck.tokenAddress === agent.concordium_registry_token
+        && registryCheck.network === "testnet"
+        && registryCheck.status === "Active"
+        && registryCheck.ownerAccount === user.concordium_account
+        && registryCheck.checks?.ownerMatches === true
+        && registryCheck.checks?.testnetContracts === true
+        && registryCheck.checks?.cardIntegrity === true
+        && registryCheck.verified === true;
+      return {
+        anchored,
+        reason: anchored ? null : "CARD_ANCHOR_PENDING",
+        registryCheck: {
+          network: registryCheck.network,
+          status: registryCheck.status,
+          ownerMatches: registryCheck.ownerAccount === user.concordium_account,
+          cardIntegrity: registryCheck.checks?.cardIntegrity === true,
+        },
+      };
     },
 
     async createIdentityChallenge({ userId, concordiumAccount }) {
@@ -272,7 +334,7 @@ export function createIdentityService({
 
       const id = `agent_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
       const agentCardUrl = `${publicOrigin}/api/agent-card?agentId=${encodeURIComponent(id)}`;
-      const agent = await store.createAgent({
+      const agentData = {
         id,
         user_id: userId,
         name: name.trim(),
@@ -288,9 +350,9 @@ export function createIdentityService({
             ? allowedCapabilities
             : [...PROTECTED_CAPABILITIES],
         },
-      });
-
-      const agentCard = buildAgentCard(agent, user, publicOrigin);
+      };
+      const agentCard = await buildAgentCard(agentData, user, publicOrigin, { lookupRegistry, cardBuilder });
+      const agent = await store.createAgent(agentData);
       await store.recordEvent({
         agentId: agent.id,
         userId,
@@ -300,12 +362,13 @@ export function createIdentityService({
 
       return {
         agent,
-        agentCard,
+        agentCard: agentCard.card,
         registration: {
           network: "testnet",
           ownerAccount: user.concordium_account,
-          agentCardUrl,
-          registryAppUrl: "https://agent-registry.concordium.com/",
+          agentCardUrl: agentCard.agentCardUrl,
+          registryAppUrl: "https://testnet-agent-registry.concordium.com/",
+          registrationMetadataUrl: null,
         },
       };
     },
@@ -316,6 +379,23 @@ export function createIdentityService({
         throw new HttpError(404, "AGENT_NOT_FOUND", "Agent not found for this user.");
       }
       const token = assertValidConcordiumAccount(concordiumRegistryToken);
+      const user = await store.getUserById(userId);
+      if (!user?.concordium_account) {
+        throw new HttpError(403, "HUMAN_OWNER_NOT_VERIFIED", "A verified Concordium account is required to link this badge.");
+      }
+      const registryCheck = await lookupRegistry(token);
+      if (
+        registryCheck.lookupType !== "badge" ||
+        registryCheck.network !== "testnet" ||
+        registryCheck.tokenAddress !== token ||
+        registryCheck.status !== "Active" ||
+        registryCheck.ownerAccount !== user.concordium_account ||
+        registryCheck.checks?.ownerMatches !== true ||
+        registryCheck.checks?.testnetContracts !== true ||
+        !/^[1-9]\d*$/.test(String(registryCheck.tokenId || ""))
+      ) {
+        throw new HttpError(403, "REGISTRY_BADGE_OWNER_UNCONFIRMED", "The Registry must confirm an active testnet badge owned by your verified Concordium account before it can be linked.");
+      }
       const updated = await store.updateAgent(agentId, {
         concordium_registry_token: token,
         verification_status: AGENT_STATES.REGISTRY_PENDING,
@@ -353,14 +433,19 @@ export function createIdentityService({
 
       const ownerMatches = registryCheck.ownerAccount === user.concordium_account;
       const cardIntegrity = registryCheck.checks?.cardIntegrity === true;
-      const isActive = registryCheck.verified === true && registryCheck.status === "Active";
+      const isActive = registryCheck.verified === true
+        && registryCheck.network === "testnet"
+        && registryCheck.tokenAddress === agent.concordium_registry_token
+        && registryCheck.checks?.testnetContracts === true
+        && registryCheck.status === "Active";
 
       if (!isActive || !ownerMatches || !cardIntegrity) {
-        const nextStatus = registryCheck.status === "Revoked" ? AGENT_STATES.REVOKED : AGENT_STATES.SUSPENDED;
-        await store.updateAgent(agentId, {
-          verification_status: nextStatus,
-          registry_status: registryCheck.status || "INVALID",
-        });
+        if (registryCheck.status === "Revoked") {
+          await store.updateAgent(agentId, {
+            verification_status: AGENT_STATES.REVOKED,
+            registry_status: registryCheck.status,
+          });
+        }
         await store.recordEvent({
           agentId,
           userId,

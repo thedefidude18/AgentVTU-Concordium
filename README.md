@@ -1,6 +1,6 @@
 # AgentVTU — Concordium Agent Platform
 
-AgentVTU is a Concordium-first prototype for accountable agents. The current live integration is a read-only verifier for Concordium testnet Agent Registry badges.
+AgentVTU is a Concordium-first prototype for accountable agents. It includes a testnet Agent Registry badge verifier and a staged agent onboarding flow that uses the official Concordium Registry MCP card builder.
 
 ## Run locally
 
@@ -13,9 +13,23 @@ Open the local URL printed by Vite. No wallet connection or server credentials a
 
 ## Concordium Agent Registry
 
-On the Agent Registry page, enter either a Base58 CIS-2 badge token address or a Concordium owner account. The server calls only the official Concordium registry, requests testnet, and verifies a badge's resolved network, active on-chain status, badge shape, Agent Card hash, and owner/chain/contract checks. Account lookups check every agent badge held by that account and explicitly report when no agents are registered.
+On the Agent Registry page, enter either a Base58 CIS-2 badge token address or a Concordium owner account. The server requests testnet from the official Concordium Registry and verifies a badge's active on-chain status, card hash, owner, chain, and contract checks. Account lookups check every agent badge held by that account and explicitly report when no agents are registered.
 
-The last queried address is saved in this browser's local storage. The registry check is read-only and does not prove that the current user controls the Concordium owner account.
+The last queried address is saved in this browser's local storage. This lookup is read-only and does not prove that the current user controls the Concordium owner account.
+
+## Agent onboarding and card anchoring
+
+The app's onboarding is staged so the public card's final bytes can include the minted CIS-2 token before its hash is stored on-chain:
+
+1. Verify the owner with Concordium ID and create a pending AgentVTU record.
+2. Register the agent on the [Concordium Testnet Agent Registry](https://testnet-agent-registry.concordium.com/). Leave the optional Metadata URL empty during this initial registration.
+3. Link the minted badge token in AgentVTU. The server checks that the badge is active on testnet and belongs to the verified owner.
+4. Open **Anchor Agent Card**. AgentVTU asks the official Registry MCP `build_agent_card` tool for the final card and hash, then verifies them against the bytes served by the card URL.
+5. Review and sign the separate `CIS-8004.setAgentURI` transaction in Concordium Wallet. AgentVTU waits for finality and Registry hash/owner confirmation before allowing activation.
+
+The wallet step never submits `CIS-8004.register`, transfers ownership, or pays a recipient. The owner pays the testnet transaction fee. No registration or update is submitted without an explicit user action in Concordium Wallet.
+
+This flow follows Concordium's [developer resources](https://www.concordium.com/build/developer), [AI agent technology overview](https://www.concordium.com/build/ai-agent-technology), [CIS-8004 specification](https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/cis-8004.html), [Agent Card format](https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/agent-card.html), and [Concordium badge extension](https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html). The implementation uses the official [Concordium Agent Registry MCP](https://agent-registry-mcp.concordium.com/mcp); the card's canonical JSON bytes, not a locally reformatted object, are served so the anchored SHA-256 matches.
 
 ## Agent Registry MCP server
 
@@ -24,17 +38,17 @@ The public MCP endpoint is `https://concordiumagentvtu.vercel.app/api/mcp`. It u
 - `verify_agent_badge` checks one CIS-2 agent badge.
 - `verify_account_agents` checks all agent badges associated with an owner account.
 
-The server does not connect to a wallet or sign, submit, or modify transactions. MCP clients that support Streamable HTTP can connect to the endpoint directly.
+The MCP endpoint does not connect to a wallet or sign, submit, or modify transactions. MCP clients that support Streamable HTTP can connect to the endpoint directly. The separate onboarding card anchor page uses the official Registry builder and requests wallet approval only for the explicit `CIS-8004.setAgentURI` operation.
 
 ## Concordium Wallet
 
 Use **Connect Concordium Wallet** to authorize the Concordium Wallet for Web browser extension and select an account. AgentVTU uses Concordium's documented injected browser-wallet API and account-change events; it does not use WalletConnect. Install the wallet using the [official setup guide](https://docs.concordium.com/en/mainnet/docs/browser-wallet/setup-browser-wallet.html).
 
-This authorizes account access in the browser only. It does not yet create a server-side signed-in session or prove a Concordium ID attribute. No transaction or payment is requested.
+This authorizes account access in the browser only. The agent onboarding flow separately requests a Concordium ID presentation and verifies the returned proof server-side. Wallet connection by itself does not prove a Concordium ID attribute.
 
 ## Integrations being built
 
-Concordium ID / Verify & Access, CCD payments, sponsored transactions, agent checkout, and service fulfillment are not connected yet. Their interface surfaces are intentionally disabled; wallet connection only reads the account authorized by the browser wallet and never requests a transaction.
+CCD payments, sponsored transactions, agent checkout, and service fulfillment are not connected yet. Their interface surfaces are intentionally disabled.
 
 The workspace includes a dashboard, service catalog, recharge forms, and profile/verification surfaces. Service details can be entered for preview, but checkout is disabled until a Concordium testnet payment and fulfillment flow is implemented. No service request or payment is submitted by these forms.
 
