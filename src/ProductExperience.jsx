@@ -705,7 +705,7 @@ export default function ProductExperience() {
       <aside className="product-sidebar">
         <button type="button" className="product-brand" onClick={() => navigate("overview")} aria-label="AgentVTU overview">
           <img src="/assets/agentvtu-logo.jpg" alt="AgentVTU logo" style={{ borderRadius: "10px", objectFit: "cover" }} />
-          <span><strong>AgentVTU</strong><small>Concordium platform</small></span>
+          <span><strong>AgentVTU</strong><small>Buy Airtime. Data. More.</small></span>
         </button>
         <div className="product-nav-heading">WORKSPACE</div>
         <nav className="product-navigation" aria-label="Main navigation">
