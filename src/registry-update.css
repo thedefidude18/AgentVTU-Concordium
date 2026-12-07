@@ -1,0 +1,185 @@
+.registry-update-page {
+  min-height: 100vh;
+  background: #f5f8fc;
+  color: #10233f;
+  font-family: inherit;
+}
+
+.registry-update-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem clamp(1rem, 4vw, 3rem);
+  background: #fff;
+  border-bottom: 1px solid #dfe7f1;
+}
+
+.registry-update-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.registry-update-brand img {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.registry-update-brand span {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.registry-update-brand small {
+  color: #62728a;
+}
+
+.registry-update-back {
+  color: #145bcc;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.registry-update-main {
+  width: min(100% - 2rem, 52rem);
+  margin: clamp(2rem, 6vw, 4rem) auto;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  background: #fff;
+  border: 1px solid #dfe7f1;
+  border-radius: 1.25rem;
+  box-shadow: 0 1rem 2.75rem rgb(24 53 89 / 8%);
+}
+
+.registry-update-eyebrow {
+  color: #145bcc;
+  font-size: 0.75rem;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+}
+
+.registry-update-main h1 {
+  margin: 0.6rem 0;
+  font-size: clamp(1.75rem, 4vw, 2.5rem);
+  line-height: 1.12;
+}
+
+.registry-update-intro {
+  margin: 0 0 1.5rem;
+  color: #53647b;
+  line-height: 1.65;
+}
+
+.registry-update-intro code {
+  color: #173a68;
+  font-weight: 700;
+}
+
+.registry-update-summary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+  padding: 1rem;
+  background: #f7faff;
+  border: 1px solid #e1e9f4;
+  border-radius: 0.9rem;
+}
+
+.registry-update-summary > div {
+  min-width: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.registry-update-summary span {
+  color: #697b92;
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.registry-update-summary strong,
+.registry-update-summary code {
+  overflow-wrap: anywhere;
+  font-size: 0.84rem;
+}
+
+.registry-update-wide {
+  grid-column: 1 / -1;
+}
+
+.registry-update-notice {
+  margin: 1rem 0;
+  padding: 0.9rem 1rem;
+  color: #654d1d;
+  background: #fff9e9;
+  border: 1px solid #f1dfb8;
+  border-radius: 0.8rem;
+  line-height: 1.55;
+}
+
+.registry-update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+}
+
+.registry-update-button {
+  min-height: 2.8rem;
+  padding: 0.7rem 1rem;
+  color: #fff;
+  background: #145bcc;
+  border: 1px solid #145bcc;
+  border-radius: 0.7rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.registry-update-button.secondary {
+  color: #145bcc;
+  background: #fff;
+}
+
+.registry-update-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.registry-update-connected,
+.registry-update-status,
+.registry-update-help,
+.registry-update-error {
+  margin-top: 1rem;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+
+.registry-update-connected,
+.registry-update-status {
+  color: #145236;
+}
+
+.registry-update-error {
+  color: #9c2c2c;
+}
+
+.registry-update-transaction {
+  display: inline-block;
+  margin-top: 0.75rem;
+  color: #145bcc;
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .registry-update-header {
+    padding: 0.8rem 1rem;
+  }
+
+  .registry-update-summary {
+    grid-template-columns: 1fr;
+  }
+}
