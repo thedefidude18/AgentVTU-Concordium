@@ -125,42 +125,65 @@ export async function buildAgentCard(
   { lookupRegistry = lookupTestnetConcordiumBadge, cardBuilder = buildOfficialAgentCard } = {},
 ) {
   const agentCardUrl = `${origin}/api/agent-card?agentId=${encodeURIComponent(agent.id)}`;
-  let tokenId = null;
-  if (agent.concordium_registry_token) {
-    const registryCheck = await lookupRegistry(agent.concordium_registry_token);
-    if (
-      registryCheck.lookupType !== "badge" ||
-      registryCheck.network !== "testnet" ||
-      registryCheck.tokenAddress !== agent.concordium_registry_token ||
-      registryCheck.status !== "Active" ||
-      registryCheck.ownerAccount !== user.concordium_account ||
-      registryCheck.checks?.ownerMatches !== true ||
-      registryCheck.checks?.testnetContracts !== true ||
-      !/^[1-9]\d*$/.test(String(registryCheck.tokenId || ""))
-    ) {
-      throw new HttpError(409, "REGISTRY_CARD_IDENTITY_UNCONFIRMED", "The Concordium Registry has not confirmed this active testnet badge and its owner.");
-    }
-    tokenId = Number(registryCheck.tokenId);
-  }
-
   const purpose = agent.purpose || "general";
   const skillName = purpose.replace(/[-_]/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+  const description = `Accountable AgentVTU ${purpose} agent; registration pending on Concordium testnet.`;
+  const skills = [{
+    id: purpose,
+    name: skillName,
+    description: `Provides ${skillName.toLowerCase()} services through AgentVTU.`,
+    tags: [purpose],
+  }];
+  if (!agent.concordium_registry_token) {
+    const card = {
+      name: agent.name,
+      description,
+      url: agentCardUrl,
+      version: "1.0.0",
+      defaultInputModes: ["text/markdown", "application/json"],
+      defaultOutputModes: ["text/markdown", "application/json"],
+      authentication: { schemes: [] },
+      skills,
+      capabilities: {
+        streaming: false,
+        pushNotifications: false,
+        extensions: [],
+      },
+      provider: { organization: "AgentVTU", url: origin },
+    };
+    const canonicalJson = JSON.stringify(card, null, 2);
+    return {
+      card,
+      canonicalJson,
+      metadataHashHex: crypto.createHash("sha256").update(canonicalJson, "utf8").digest("hex"),
+      tokenAddress: null,
+      agentCardUrl,
+    };
+  }
+
+  const registryCheck = await lookupRegistry(agent.concordium_registry_token);
+  if (
+    registryCheck.lookupType !== "badge" ||
+    registryCheck.network !== "testnet" ||
+    registryCheck.tokenAddress !== agent.concordium_registry_token ||
+    registryCheck.status !== "Active" ||
+    registryCheck.ownerAccount !== user.concordium_account ||
+    registryCheck.checks?.ownerMatches !== true ||
+    registryCheck.checks?.testnetContracts !== true ||
+    !/^[1-9]\d*$/.test(String(registryCheck.tokenId || ""))
+  ) {
+    throw new HttpError(409, "REGISTRY_CARD_IDENTITY_UNCONFIRMED", "The Concordium Registry has not confirmed this active testnet badge and its owner.");
+  }
+  const tokenId = Number(registryCheck.tokenId);
   const built = await cardBuilder({
     name: agent.name,
-    description: agent.concordium_registry_token
-      ? `Accountable AgentVTU ${purpose} agent, operated by a Concordium ID verified owner.`
-      : `Accountable AgentVTU ${purpose} agent; registration pending on Concordium testnet.`,
+    description: `Accountable AgentVTU ${purpose} agent, operated by a Concordium ID verified owner.`,
     agent_uri: agentCardUrl,
     owner_account: user.concordium_account,
     token_id: tokenId,
     network: "testnet",
     version: "1.0.0",
-    skills: [{
-      id: purpose,
-      name: skillName,
-      description: `Provides ${skillName.toLowerCase()} services through AgentVTU.`,
-      tags: [purpose],
-    }],
+    skills,
     provider: { organization: "AgentVTU", url: origin },
     ...(agent.concordium_registry_token
       ? { expected_token_address: agent.concordium_registry_token }

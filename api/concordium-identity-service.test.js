@@ -73,6 +73,8 @@ test("allows one verified human to create multiple individually registered agent
   assert.notEqual(shopping.agent.id, airtime.agent.id);
   assert.notEqual(airtime.agent.id, giftCard.agent.id);
   assert.equal(shopping.agent.verification_status, AGENT_STATES.REGISTRATION_PENDING);
+  assert.match(shopping.agentCard.description, /registration pending/);
+  assert.deepEqual(shopping.agentCard.capabilities.extensions, []);
   assert.match(shopping.agent.agent_card_url, new RegExp(shopping.agent.id));
 
   // Submitting registration moves to REGISTRY_PENDING, not ACTIVE
