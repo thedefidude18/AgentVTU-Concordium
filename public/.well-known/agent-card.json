@@ -24,11 +24,11 @@
         "description": "Verified by Concordium badge — on-chain agent identity in a CIS-8004 registry",
         "required": false,
         "params": {
-          "tokenAddress": null,
+          "tokenAddress": "ccd:4221332d34e1694168c2a0c0b3fd0f27/cis-2:JyP9WwjwcnAMdhbJsKhWm",
           "owner": {
-            "account": "ccd:4221332d34e1694168c2a0c0b3fd0f27:3FbT1YJhvjHF7XyYNp7kFLfkioRLnkYoigyyNoqeHnXwebUVNW"
+            "account": "ccd:4221332d34e1694168c2a0c0b3fd0f27:4TB1nn7E2xQ5TiuyXYsFKdTpXjHhWsxhphjW5YR2Lzt77AARZS"
           },
-          "agentWallet": "ccd:4221332d34e1694168c2a0c0b3fd0f27:3FbT1YJhvjHF7XyYNp7kFLfkioRLnkYoigyyNoqeHnXwebUVNW",
+          "agentWallet": "ccd:4221332d34e1694168c2a0c0b3fd0f27:4TB1nn7E2xQ5TiuyXYsFKdTpXjHhWsxhphjW5YR2Lzt77AARZS",
           "contracts": {
             "cis8004": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0",
             "cis8": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12801.0"
@@ -36,7 +36,7 @@
           "verify": "Resolve tokenAddress via CIS-8004 agent_of; confirm owner + status=Active + card SHA-256 == metadata_hash.",
           "verification": {
             "service": "Concordium Agent Registry",
-            "verifyUrl": "https://agent-registry-mcp.concordium.com/v1/badge-check/3FbT1YJhvjHF7XyYNp7kFLfkioRLnkYoigyyNoqeHnXwebUVNW",
+            "verifyUrl": "https://agent-registry-mcp.concordium.com/v1/badge-check/JyP9WwjwcnAMdhbJsKhWm",
             "mcp": "https://agent-registry-mcp.concordium.com/mcp",
             "docs": "https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html"
           }
@@ -48,5 +48,11 @@
     "organization": "AgentVTU",
     "url": "https://agentvtu-beta.vercel.app"
   },
-  "documentationUrl": "https://github.com/thedefidude18/AgentVTU-Concordium"
+  "documentationUrl": "https://github.com/thedefidude18/AgentVTU-Concordium",
+  "registrations": [
+    {
+      "agentId": 1954,
+      "agentRegistry": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0"
+    }
+  ]
 }
