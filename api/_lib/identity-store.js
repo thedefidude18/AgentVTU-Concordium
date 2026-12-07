@@ -245,6 +245,13 @@ function createPgStore(connectionString) {
     },
     async upsertUser(user) {
       await ensureSchema();
+      if (user.concordium_account) {
+        await pool.query(
+          `UPDATE concordium_users SET concordium_account = NULL
+           WHERE concordium_account = $1 AND id <> $2 AND concordium_identity_status <> 'VERIFIED'`,
+          [user.concordium_account, user.id],
+        );
+      }
       const { rows } = await pool.query(
         `INSERT INTO concordium_users (id, concordium_identity_status, concordium_account, identity_proof_digest, verified_at)
          VALUES ($1, $2, $3, $4, $5)
