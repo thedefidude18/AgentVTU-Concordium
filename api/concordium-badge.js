@@ -18,7 +18,7 @@ const REQUIRED_CHECKS = [
 
 export function parseConcordiumBadgeAddress(value) {
   if (typeof value !== "string") {
-    throw new HttpError(400, "BADGE_ADDRESS_REQUIRED", "Provide a Concordium CIS-2 badge token address.");
+    throw new HttpError(400, "REGISTRY_ADDRESS_REQUIRED", "Provide a Concordium CIS-2 badge token or owner account address.");
   }
   const badgeAddress = value.trim();
   if (!BADGE_ADDRESS_PATTERN.test(badgeAddress)) {
@@ -27,10 +27,7 @@ export function parseConcordiumBadgeAddress(value) {
   return badgeAddress;
 }
 
-export function normalizeConcordiumBadgeCheck(payload, requestedAddress) {
-  if (payload && typeof payload === "object" && Array.isArray(payload.agents)) {
-    throw new HttpError(400, "BADGE_ADDRESS_REQUIRED", "Enter a CIS-2 badge token address, not a Concordium account address.");
-  }
+function normalizeSingleBadgeCheck(payload, requestedAddress) {
   if (
     !payload
     || typeof payload !== "object"
@@ -55,6 +52,7 @@ export function normalizeConcordiumBadgeCheck(payload, requestedAddress) {
     && REQUIRED_CHECKS.every((name) => checks[name] === true);
 
   return {
+    lookupType: "badge",
     tokenAddress: requestedAddress,
     tokenId: payload.token_id == null ? null : String(payload.token_id),
     network: payload.network,
@@ -82,6 +80,54 @@ export function normalizeConcordiumBadgeCheck(payload, requestedAddress) {
       })
       : [],
   };
+}
+
+function normalizeConcordiumAccountCheck(payload, requestedAddress) {
+  const isNonNegativeInteger = (value) => Number.isInteger(value) && value >= 0;
+  if (
+    payload.account !== requestedAddress
+    || payload.network !== "testnet"
+    || !isNonNegativeInteger(payload.agent_count)
+    || !payload.summary
+    || !isNonNegativeInteger(payload.summary.valid)
+    || !isNonNegativeInteger(payload.summary.invalid)
+    || !Array.isArray(payload.agents)
+    || payload.agents.length !== payload.agent_count
+    || payload.summary.valid + payload.summary.invalid !== payload.agent_count
+  ) {
+    throw new HttpError(502, "REGISTRY_RESPONSE_INVALID", "The Concordium registry returned an invalid account verification response.");
+  }
+
+  const agents = payload.agents.map((agent) => {
+    if (!agent || typeof agent !== "object" || typeof agent.token_address !== "string") {
+      throw new HttpError(502, "REGISTRY_RESPONSE_INVALID", "The Concordium registry returned an invalid account verification response.");
+    }
+    return normalizeSingleBadgeCheck(agent, agent.token_address);
+  });
+  const validAgentCount = agents.filter((agent) => agent.verified).length;
+  if (validAgentCount !== payload.summary.valid) {
+    throw new HttpError(502, "REGISTRY_RESPONSE_INVALID", "The Concordium registry returned inconsistent account verification results.");
+  }
+
+  return {
+    lookupType: "account",
+    accountAddress: requestedAddress,
+    network: payload.network,
+    agentCount: payload.agent_count,
+    summary: {
+      valid: payload.summary.valid,
+      invalid: payload.summary.invalid,
+    },
+    agents,
+    verified: payload.agent_count > 0 && payload.agent_count === validAgentCount,
+  };
+}
+
+export function normalizeConcordiumBadgeCheck(payload, requestedAddress) {
+  if (payload && typeof payload === "object" && Array.isArray(payload.agents)) {
+    return normalizeConcordiumAccountCheck(payload, requestedAddress);
+  }
+  return normalizeSingleBadgeCheck(payload, requestedAddress);
 }
 
 export async function lookupTestnetConcordiumBadge(

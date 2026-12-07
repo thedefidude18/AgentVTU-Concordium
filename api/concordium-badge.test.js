@@ -29,6 +29,7 @@ const validPayload = {
   },
   issues: [],
 };
+const ownerAccount = validPayload.on_chain.owner_account;
 
 test("validates an active testnet badge and its anchored card", () => {
   const result = normalizeConcordiumBadgeCheck(validPayload, badgeAddress);
@@ -64,9 +65,50 @@ test("does not accept a badge with an inactive agent or mismatched card", () => 
 
 test("rejects malformed or unexpected badge addresses and service responses", async () => {
   assert.equal(parseConcordiumBadgeAddress(badgeAddress), badgeAddress);
+  assert.equal(parseConcordiumBadgeAddress(ownerAccount), ownerAccount);
   assert.throws(() => parseConcordiumBadgeAddress("https://example.com"), /Base58/);
   assert.throws(() => normalizeConcordiumBadgeCheck(validPayload, "differentBadge"), /invalid badge verification response/i);
-  assert.throws(() => normalizeConcordiumBadgeCheck({ agents: [] }, badgeAddress), /not a Concordium account address/i);
+});
+
+test("reports that a testnet account has no registered agents", () => {
+  const result = normalizeConcordiumBadgeCheck({
+    network: "testnet",
+    account: ownerAccount,
+    agent_count: 0,
+    summary: { valid: 0, invalid: 0 },
+    agents: [],
+  }, ownerAccount);
+  assert.deepEqual(result, {
+    lookupType: "account",
+    accountAddress: ownerAccount,
+    network: "testnet",
+    agentCount: 0,
+    summary: { valid: 0, invalid: 0 },
+    agents: [],
+    verified: false,
+  });
+});
+
+test("verifies all badge results returned for a testnet owner account", () => {
+  const result = normalizeConcordiumBadgeCheck({
+    network: "testnet",
+    account: validPayload.on_chain.owner_account,
+    agent_count: 1,
+    summary: { valid: 1, invalid: 0 },
+    agents: [validPayload],
+  }, validPayload.on_chain.owner_account);
+  assert.equal(result.verified, true);
+  assert.equal(result.agents[0].tokenAddress, badgeAddress);
+});
+
+test("rejects incomplete account registry results", () => {
+  assert.throws(() => normalizeConcordiumBadgeCheck({
+    network: "testnet",
+    account: ownerAccount,
+    agent_count: 1,
+    summary: { valid: 0, invalid: 1 },
+    agents: [],
+  }, ownerAccount), /invalid account verification response/i);
 });
 
 test("queries only the official registry's testnet badge endpoint", async () => {
@@ -80,4 +122,24 @@ test("queries only the official registry's testnet badge endpoint", async () => 
   });
   assert.equal(requestedUrl, `https://agent-registry-mcp.concordium.com/v1/check-badge/${badgeAddress}?network=testnet`);
   assert.equal(result.verified, true);
+});
+
+test("queries account verification through the official registry's testnet endpoint", async () => {
+  let requestedUrl = "";
+  const result = await lookupTestnetConcordiumBadge(ownerAccount, async (url) => {
+    requestedUrl = url;
+    return new Response(JSON.stringify({
+      network: "testnet",
+      account: ownerAccount,
+      agent_count: 0,
+      summary: { valid: 0, invalid: 0 },
+      agents: [],
+    }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  });
+  assert.equal(requestedUrl, `https://agent-registry-mcp.concordium.com/v1/check-badge/${ownerAccount}?network=testnet`);
+  assert.equal(result.verified, false);
+  assert.equal(result.agentCount, 0);
 });

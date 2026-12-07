@@ -13,9 +13,9 @@ Open the local URL printed by Vite. No wallet connection or server credentials a
 
 ## Concordium Agent Registry
 
-On the Agent Registry page, enter a Base58 CIS-2 badge token address. The server calls only the official Concordium registry, requests testnet, and verifies the registry's resolved network, active on-chain status, badge shape, Agent Card hash, and owner/chain/contract checks.
+On the Agent Registry page, enter either a Base58 CIS-2 badge token address or a Concordium owner account. The server calls only the official Concordium registry, requests testnet, and verifies a badge's resolved network, active on-chain status, badge shape, Agent Card hash, and owner/chain/contract checks. Account lookups check every agent badge held by that account and explicitly report when no agents are registered.
 
-The badge address is saved in this browser's local storage. The registry check is read-only and does not prove that the current user controls the Concordium owner account.
+The last queried address is saved in this browser's local storage. The registry check is read-only and does not prove that the current user controls the Concordium owner account.
 
 ## Concordium Wallet
 

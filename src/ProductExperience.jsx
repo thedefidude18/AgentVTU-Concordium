@@ -337,7 +337,7 @@ function Profile({ wallet, onConnect, walletStatus }) {
   const shortAccount = wallet.account ? `${wallet.account.slice(0, 12)}…${wallet.account.slice(-8)}` : "";
   return (
     <>
-      <PageHeading eyebrow="ACCOUNT SETTINGS" title="Profile and verification" description="Manage this browser’s Concordium wallet access and check your agent’s testnet registry badge." />
+      <PageHeading eyebrow="ACCOUNT SETTINGS" title="Profile and verification" description="Manage this browser’s Concordium wallet access and check your owner account or agent badge against testnet." />
       <section className="product-profile-grid">
         <article className="product-panel product-profile-card">
           <div className="product-profile-identity">
@@ -514,7 +514,7 @@ export default function ProductExperience() {
           {activePage === "profile" && <Profile wallet={wallet} onConnect={connectWallet} walletStatus={wallet.status} />}
           {activePage === "registry" && (
             <>
-              <PageHeading eyebrow="CONCORDIUM TESTNET" title="Agent Registry" description="Verify a testnet agent badge and check its registry status and Agent Card integrity." />
+              <PageHeading eyebrow="CONCORDIUM TESTNET" title="Agent Registry" description="Check every agent registered to an owner account, or verify one CIS-2 badge and its Agent Card." />
               <ConcordiumAgentBadge />
             </>
           )}
