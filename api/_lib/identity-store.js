@@ -36,13 +36,15 @@ CREATE TABLE IF NOT EXISTS agents (
 );
 CREATE TABLE IF NOT EXISTS agent_verification_events (
   id TEXT PRIMARY KEY,
-  agent_id TEXT REFERENCES agents(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  agent_id TEXT,
+  user_id TEXT NOT NULL,
   event_type TEXT NOT NULL,
   transaction_hash TEXT,
   verification_result JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE agent_verification_events DROP CONSTRAINT IF EXISTS agent_verification_events_agent_id_fkey;
+ALTER TABLE agent_verification_events DROP CONSTRAINT IF EXISTS agent_verification_events_user_id_fkey;
 CREATE TABLE IF NOT EXISTS vtu_orders (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
