@@ -43,7 +43,7 @@ function RegistryUpdateHeader() {
   return (
     <header className="registry-update-header">
       <a className="registry-update-brand" href="/" aria-label="Return to AgentVTU">
-        <img src="/concordiumbadge.svg" alt="" />
+        <img src="/assets/agentvtu-icon.png" alt="" />
         <span><strong>AgentVTU</strong><small>Concordium testnet</small></span>
       </a>
       <a className="registry-update-back" href="/">Back to platform</a>
