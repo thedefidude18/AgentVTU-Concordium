@@ -721,6 +721,35 @@ function Profile({ wallet, onConnect, onNavigate }) {
 
         <article className="bento-panel">
           <div className="bento-panel-head">
+            <h3>Spend Limits & Permissions</h3>
+            <span className="onboarding-pill active">ENFORCED</span>
+          </div>
+          {agents.length === 0 ? (
+            <div className="onboarding-account-bar">
+              <span>Default Limit</span>
+              <strong>₦10,000 / tx · Concordium ID + CIS-8004</strong>
+            </div>
+          ) : (
+            <div className="bento-list">
+              {agents.map((agent) => {
+                const perms = agent.permissions_json || {};
+                const caps = Array.isArray(perms.allowedCapabilities) ? perms.allowedCapabilities : [];
+                return (
+                  <div key={agent.id} className="bento-list-row">
+                    <div>
+                      <strong>{agent.name}</strong>
+                      <div className="leaderboard-sub">{caps.slice(0, 4).join(", ")}{caps.length > 4 ? ` +${caps.length - 4}` : ""}</div>
+                    </div>
+                    <strong>Max ₦{formatNaira(perms.maxAmountNgn ?? 10000)}</strong>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </article>
+
+        <article className="bento-panel">
+          <div className="bento-panel-head">
             <h3>Concordium Wallet</h3>
             <span className={`onboarding-pill ${wallet.account ? "active" : "pending"}`}>
               {wallet.account ? "CONNECTED" : "NOT CONNECTED"}
