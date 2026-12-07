@@ -717,11 +717,6 @@ export default function ProductExperience() {
           ))}
         </nav>
         <div className="product-sidebar-spacer" />
-        <div className="product-sidebar-network">
-          <span className="product-network-caption"><i /> NETWORK</span>
-          <strong>Concordium testnet</strong>
-          <small>{wallet.account ? "Wallet connected" : "Payments paused"}</small>
-        </div>
         <button type="button" className="product-sidebar-profile" onClick={() => navigate("profile")}>
           <span className="product-mini-avatar"><img src={concordiumBadge} alt="" /></span>
           <span><strong>{wallet.account ? "Concordium user" : "Your profile"}</strong><small>{wallet.account ? "Account connected" : "Set up your wallet"}</small></span>
