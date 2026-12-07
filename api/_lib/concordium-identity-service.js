@@ -52,12 +52,12 @@ export function assertValidConcordiumAccount(account) {
 }
 
 export function buildMinimumAgeStatement() {
-  // Proves the account holds a valid IDP-issued Concordium Identity credential
-  // via zero-knowledge proof without exposing the user's actual date of birth,
-  // while remaining compatible with Concordium testnet mock identities.
+  // Zero-knowledge jurisdiction compliance proof (AttributeNotInSet on nationality):
+  // proves the account holds a valid IDP-issued Concordium Identity credential
+  // without revealing nationality, date of birth, or any PII.
   return new Web3StatementBuilder()
     .addForIdentityCredentials([0, 1, 2, 3, 4, 5, 6, 7], (builder) =>
-      builder.addRange("dob", "18000101", "20991231"),
+      builder.addNonMembership("nationality", ["KP"]),
     )
     .getStatements();
 }
