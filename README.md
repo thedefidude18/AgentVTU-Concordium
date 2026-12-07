@@ -17,6 +17,15 @@ On the Agent Registry page, enter either a Base58 CIS-2 badge token address or a
 
 The last queried address is saved in this browser's local storage. The registry check is read-only and does not prove that the current user controls the Concordium owner account.
 
+## Agent Registry MCP server
+
+The public MCP endpoint is `https://concordiumagentvtu.vercel.app/api/mcp`. It uses the official Concordium testnet Registry and exposes two read-only tools:
+
+- `verify_agent_badge` checks one CIS-2 agent badge.
+- `verify_account_agents` checks all agent badges associated with an owner account.
+
+The server does not connect to a wallet or sign, submit, or modify transactions. MCP clients that support Streamable HTTP can connect to the endpoint directly.
+
 ## Concordium Wallet
 
 Use **Connect Concordium Wallet** to authorize the Concordium Wallet for Web browser extension and select an account. AgentVTU uses Concordium's documented injected browser-wallet API and account-change events; it does not use WalletConnect. Install the wallet using the [official setup guide](https://docs.concordium.com/en/mainnet/docs/browser-wallet/setup-browser-wallet.html).

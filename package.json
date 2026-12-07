@@ -15,9 +15,11 @@
   "dependencies": {
     "@concordium/browser-wallet-api-helpers": "^3.3.0",
     "@concordium/web-sdk": "^12.1.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "react": "latest",
     "react-dom": "latest",
-    "vite": "latest"
+    "vite": "latest",
+    "zod": "^4.6.7"
   },
   "overrides": {
     "uuid": "^11.1.1"

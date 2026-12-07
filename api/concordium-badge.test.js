@@ -49,6 +49,17 @@ test("does not accept a valid mainnet badge when queried against testnet", () =>
   assert.equal(result.checks.testnetContracts, false);
 });
 
+test("accepts official testnet results that omit the optional chain_matches check", () => {
+  const checks = { ...validPayload.checks };
+  delete checks.chain_matches;
+  const result = normalizeConcordiumBadgeCheck({
+    ...validPayload,
+    checks,
+  }, badgeAddress);
+  assert.equal(result.verified, true);
+  assert.equal(result.checks.testnetContracts, true);
+});
+
 test("does not accept a badge with an inactive agent or mismatched card", () => {
   const inactive = normalizeConcordiumBadgeCheck({
     ...validPayload,
@@ -61,6 +72,12 @@ test("does not accept a badge with an inactive agent or mismatched card", () => 
   assert.equal(inactive.verified, false);
   assert.equal(mismatchedCard.verified, false);
   assert.equal(mismatchedCard.checks.cardIntegrity, false);
+  const chainMismatch = normalizeConcordiumBadgeCheck({
+    ...validPayload,
+    checks: { ...validPayload.checks, chain_matches: false },
+  }, badgeAddress);
+  assert.equal(chainMismatch.verified, false);
+  assert.equal(chainMismatch.checks.testnetContracts, false);
 });
 
 test("rejects malformed or unexpected badge addresses and service responses", async () => {

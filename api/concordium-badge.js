@@ -1,7 +1,7 @@
 import { HttpError, json, queryValue, sendHttpError } from "./_shared.js";
 
 const REGISTRY_BASE_URL = "https://agent-registry-mcp.concordium.com";
-const BADGE_ADDRESS_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{16,64}$/;
+export const CONCORDIUM_ADDRESS_PATTERN = /^[1-9A-HJ-NP-Za-km-z]{16,64}$/;
 const REQUIRED_CHECKS = [
   "on_chain_agent_found",
   "status_active",
@@ -12,7 +12,6 @@ const REQUIRED_CHECKS = [
   "badge_well_formed",
   "token_address_matches",
   "owner_matches",
-  "chain_matches",
   "contracts_match",
 ];
 
@@ -21,7 +20,7 @@ export function parseConcordiumBadgeAddress(value) {
     throw new HttpError(400, "REGISTRY_ADDRESS_REQUIRED", "Provide a Concordium CIS-2 badge token or owner account address.");
   }
   const badgeAddress = value.trim();
-  if (!BADGE_ADDRESS_PATTERN.test(badgeAddress)) {
+  if (!CONCORDIUM_ADDRESS_PATTERN.test(badgeAddress)) {
     throw new HttpError(400, "INVALID_BADGE_ADDRESS", "Enter a valid Base58 Concordium badge token address.");
   }
   return badgeAddress;
@@ -45,10 +44,14 @@ function normalizeSingleBadgeCheck(payload, requestedAddress) {
   const checks = payload.checks;
   const onChain = payload.on_chain;
   const ownerAccount = typeof onChain.owner_account === "string" ? onChain.owner_account : "";
+  const chainMatches = checks.chain_matches === undefined
+    ? payload.network === "testnet"
+    : checks.chain_matches === true;
   const verified = payload.network === "testnet"
     && payload.badge_valid
     && onChain.status === "Active"
     && Boolean(ownerAccount)
+    && chainMatches
     && REQUIRED_CHECKS.every((name) => checks[name] === true);
 
   return {
@@ -67,7 +70,7 @@ function normalizeSingleBadgeCheck(payload, requestedAddress) {
       cardIntegrity: checks.card_fetched === true && checks.hash_matches_on_chain === true,
       ownerMatches: checks.owner_matches === true,
       testnetContracts: payload.network === "testnet"
-        && checks.chain_matches === true
+        && chainMatches
         && checks.contracts_match === true,
     },
     issues: Array.isArray(payload.issues)
