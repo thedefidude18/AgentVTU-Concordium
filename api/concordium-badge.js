@@ -71,11 +71,13 @@ function normalizeSingleBadgeCheck(payload, requestedAddress) {
     ownerAccount,
     verified,
     checks: {
+      agentFound: checks.on_chain_agent_found === true,
       active: checks.status_active === true,
       badgePresent: checks.badge_present === true,
       badgeWellFormed: checks.badge_well_formed === true,
       cardIntegrity: checks.card_fetched === true && checks.hash_matches_on_chain === true,
       ownerMatches: checks.owner_matches === true,
+      chainMatches,
       testnetContracts: payload.network === "testnet"
         && chainMatches
         && checks.contracts_match === true,

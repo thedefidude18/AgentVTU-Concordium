@@ -13,7 +13,7 @@ const OTHER_ACCOUNT = "3f2E5t8mP2kL9vN4xR7wQ1yB6cH8jD3sF5gA2nM9pK4vT7xZ1";
 const BADGE_1 = "JyP9WyvuUqADHx4rPBHnd";
 const BADGE_2 = "KyP9WyvuUqADHx4rPBHne";
 
-function createTestHarness({ registryResult } = {}) {
+function createTestHarness({ registryResult, cardBuilder } = {}) {
   const store = createInMemoryStore();
   const lookupRegistry = registryResult || (async (token) => ({
     lookupType: "badge",
@@ -23,14 +23,14 @@ function createTestHarness({ registryResult } = {}) {
     status: "Active",
     ownerAccount: OWNER_ACCOUNT,
     verified: true,
-    checks: { cardIntegrity: true, ownerMatches: true, testnetContracts: true },
+    checks: { agentFound: true, active: true, chainMatches: true, cardIntegrity: true, ownerMatches: true, testnetContracts: true },
     issues: [],
   }));
-  const cardBuilder = async (input) => ({
+  const defaultCardBuilder = async (input) => ({
     card: { name: input.name, url: input.agent_uri },
     canonicalJson: JSON.stringify({ name: input.name, url: input.agent_uri }),
     metadataHashHex: "0".repeat(64),
-    tokenAddress: input.token_id == null ? null : "ccd:test",
+    tokenAddress: input.expected_token_address || null,
   });
   const service = createIdentityService({
     store,
@@ -39,7 +39,7 @@ function createTestHarness({ registryResult } = {}) {
       proofDigest: `digest_${expectedChallenge.slice(0, 12)}`,
     }),
     lookupRegistry,
-    cardBuilder,
+    cardBuilder: cardBuilder || defaultCardBuilder,
   });
   const enforce = createAgentVerificationMiddleware({ store, lookupRegistry });
   return { store, service, enforce };
@@ -108,7 +108,7 @@ test("does not link a badge when the Registry reports a different owner", async 
       status: "Active",
       ownerAccount: OTHER_ACCOUNT,
       verified: false,
-      checks: { cardIntegrity: false, ownerMatches: false, testnetContracts: true },
+      checks: { agentFound: true, active: true, chainMatches: true, cardIntegrity: false, ownerMatches: false, testnetContracts: false },
       issues: [],
     }),
   });
@@ -144,7 +144,7 @@ test("keeps a linked agent pending when its card hash has not yet been anchored"
       status: "Active",
       ownerAccount: OWNER_ACCOUNT,
       verified: false,
-      checks: { cardIntegrity: false, ownerMatches: true, testnetContracts: true },
+      checks: { agentFound: true, active: true, chainMatches: true, cardIntegrity: false, ownerMatches: true, testnetContracts: false },
       issues: [],
     }),
   });
@@ -171,6 +171,59 @@ test("keeps a linked agent pending when its card hash has not yet been anchored"
   assert.equal((await store.getAgentById(agent.id)).verification_status, AGENT_STATES.REGISTRY_PENDING);
 });
 
+test("builds the token-linked card when Registry reports hash-related checks as pending", async () => {
+  let builderInput;
+  const { service } = createTestHarness({
+    registryResult: async (token) => ({
+      lookupType: "badge",
+      tokenAddress: token,
+      tokenId: "1982",
+      network: "testnet",
+      status: "Active",
+      ownerAccount: OWNER_ACCOUNT,
+      verified: false,
+      checks: {
+        agentFound: true,
+        active: true,
+        chainMatches: true,
+        cardIntegrity: false,
+        ownerMatches: false,
+        testnetContracts: false,
+      },
+      issues: [{ message: "The current card is not anchored yet." }],
+    }),
+    cardBuilder: async (input) => {
+      builderInput = input;
+      return {
+        card: { name: input.name, url: input.agent_uri },
+        canonicalJson: JSON.stringify({ name: input.name, url: input.agent_uri }),
+        metadataHashHex: "0".repeat(64),
+        tokenAddress: input.expected_token_address,
+      };
+    },
+  });
+  const { challenge } = await service.createIdentityChallenge({
+    userId: "user-5",
+    concordiumAccount: OWNER_ACCOUNT,
+  });
+  await service.verifyIdentityPresentation({
+    userId: "user-5",
+    challenge,
+    presentationJson: { presentationContext: challenge },
+  });
+  const { agent } = await service.createAgent({ userId: "user-5", name: "Airtime Agent" });
+  await service.submitAgentRegistration({
+    userId: "user-5",
+    agentId: agent.id,
+    concordiumRegistryToken: BADGE_1,
+  });
+  const finalCard = await service.getAgentCard(agent.id);
+
+  assert.equal(builderInput.token_id, 1982);
+  assert.equal(builderInput.expected_token_address, BADGE_1);
+  assert.equal(finalCard.tokenAddress, BADGE_1);
+});
+
 test("middleware blocks pending/suspended/mismatched/over-limit agents and allows verified active agents", async () => {
   let cardIntegrityOk = true;
   let ownerOnChain = OWNER_ACCOUNT;
@@ -183,7 +236,14 @@ test("middleware blocks pending/suspended/mismatched/over-limit agents and allow
       status: "Active",
       ownerAccount: ownerOnChain,
       verified: cardIntegrityOk,
-      checks: { cardIntegrity: cardIntegrityOk, ownerMatches: ownerOnChain === OWNER_ACCOUNT, testnetContracts: true },
+      checks: {
+        agentFound: true,
+        active: true,
+        chainMatches: true,
+        cardIntegrity: cardIntegrityOk,
+        ownerMatches: ownerOnChain === OWNER_ACCOUNT,
+        testnetContracts: true,
+      },
       issues: [],
     }),
   });

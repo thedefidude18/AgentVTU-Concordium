@@ -168,8 +168,9 @@ export async function buildAgentCard(
     registryCheck.tokenAddress !== agent.concordium_registry_token ||
     registryCheck.status !== "Active" ||
     registryCheck.ownerAccount !== user.concordium_account ||
-    registryCheck.checks?.ownerMatches !== true ||
-    registryCheck.checks?.testnetContracts !== true ||
+    registryCheck.checks?.agentFound !== true ||
+    registryCheck.checks?.active !== true ||
+    registryCheck.checks?.chainMatches !== true ||
     !/^[1-9]\d*$/.test(String(registryCheck.tokenId || ""))
   ) {
     throw new HttpError(409, "REGISTRY_CARD_IDENTITY_UNCONFIRMED", "The Concordium Registry has not confirmed this active testnet badge and its owner.");
@@ -413,8 +414,9 @@ export function createIdentityService({
         registryCheck.tokenAddress !== token ||
         registryCheck.status !== "Active" ||
         registryCheck.ownerAccount !== user.concordium_account ||
-        registryCheck.checks?.ownerMatches !== true ||
-        registryCheck.checks?.testnetContracts !== true ||
+        registryCheck.checks?.agentFound !== true ||
+        registryCheck.checks?.active !== true ||
+        registryCheck.checks?.chainMatches !== true ||
         !/^[1-9]\d*$/.test(String(registryCheck.tokenId || ""))
       ) {
         throw new HttpError(403, "REGISTRY_BADGE_OWNER_UNCONFIRMED", "The Registry must confirm an active testnet badge owned by your verified Concordium account before it can be linked.");

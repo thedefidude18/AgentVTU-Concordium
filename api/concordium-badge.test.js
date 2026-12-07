@@ -60,6 +60,28 @@ test("accepts official testnet results that omit the optional chain_matches chec
   assert.equal(result.checks.testnetContracts, true);
 });
 
+test("retains on-chain identity checks when the card has not been anchored yet", () => {
+  const result = normalizeConcordiumBadgeCheck({
+    ...validPayload,
+    badge_valid: false,
+    checks: {
+      on_chain_agent_found: true,
+      status_active: true,
+      has_agent_uri: true,
+      card_fetched: true,
+      hash_matches_on_chain: false,
+      badge_present: false,
+      badge_well_formed: false,
+    },
+  }, badgeAddress);
+  assert.equal(result.verified, false);
+  assert.equal(result.checks.agentFound, true);
+  assert.equal(result.checks.active, true);
+  assert.equal(result.checks.chainMatches, true);
+  assert.equal(result.checks.ownerMatches, false);
+  assert.equal(result.checks.testnetContracts, false);
+});
+
 test("does not accept a badge with an inactive agent or mismatched card", () => {
   const inactive = normalizeConcordiumBadgeCheck({
     ...validPayload,

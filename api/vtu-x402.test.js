@@ -19,7 +19,7 @@ async function setupVerifiedActiveAgent() {
     status: "Active",
     ownerAccount: OWNER_ACCOUNT,
     verified: true,
-    checks: { cardIntegrity: true, ownerMatches: true, testnetContracts: true },
+    checks: { agentFound: true, active: true, chainMatches: true, cardIntegrity: true, ownerMatches: true, testnetContracts: true },
     issues: [],
   });
   const cardBuilder = async (input) => ({
