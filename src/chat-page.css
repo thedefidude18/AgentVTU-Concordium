@@ -54,8 +54,8 @@
   width: min(1320px, 100%);
   height: 100dvh;
   min-height: 100dvh;
-  grid-template-columns: minmax(0, 1fr) 238px;
-  gap: clamp(24px, 4vw, 64px);
+  grid-template-columns: minmax(0, 1fr) 286px;
+  gap: clamp(22px, 3vw, 42px);
   margin: 0 auto;
 }
 
@@ -1365,40 +1365,46 @@
 }
 
 .agent-chat-context {
-  display: flex;
+  display: grid;
   max-height: 100dvh;
-  flex-direction: column;
-  gap: 25px;
-  overflow-y: auto;
-  padding: 93px 0 34px;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  align-content: stretch;
+  gap: 19px;
+  overflow: hidden;
+  padding: 84px 0 26px;
 }
 
 .agent-chat-context-section {
   display: grid;
   align-content: start;
-  gap: 11px;
+  gap: 9px;
 }
 
 .agent-chat-context-history {
   min-height: 0;
-  flex: 1 1 auto;
-  gap: 10px;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 11px;
+  overflow: hidden;
 }
 
 .agent-chat-context-history-list {
   display: grid;
   min-height: 0;
-  gap: 5px;
+  align-content: start;
+  gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 1px 2px 2px 0;
 }
 
 .agent-chat-context-history-list button {
   display: grid;
   min-width: 0;
-  gap: 4px;
-  padding: 8px 9px;
+  gap: 7px;
+  padding: 11px 12px;
   border: 0;
-  border-radius: 10px;
-  background: #edf0fc;
+  border-radius: 12px;
+  background: #eef1ff;
   color: #2d3452;
   cursor: pointer;
   text-align: left;
@@ -1407,7 +1413,7 @@
 
 .agent-chat-context-history-list button:hover:not(:disabled),
 .agent-chat-context-history-list button.active {
-  background: #dfe6ff;
+  background: #e1e7ff;
 }
 
 .agent-chat-context-history-list button:hover:not(:disabled) {
@@ -1419,25 +1425,39 @@
 }
 
 .agent-chat-context-history-title {
+  display: -webkit-box;
   overflow: hidden;
-  font-size: 10px;
+  color: #252c48;
+  font-size: 12px;
   font-weight: 640;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .agent-chat-context-history-meta {
   display: flex;
   justify-content: space-between;
-  gap: 6px;
-  color: #606984;
-  font-size: 8px;
+  gap: 10px;
+  color: #56607b;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.agent-chat-context-history-meta > span {
+  min-width: 0;
+}
+
+.agent-chat-context-history-meta > span:last-child {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .agent-chat-context-history-empty {
   margin: 0;
   color: #59617a;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.45;
 }
 
@@ -1459,7 +1479,7 @@
 
 .agent-chat-network-label {
   color: #5c6580;
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .agent-chat-capabilities {
@@ -1501,14 +1521,14 @@
 .agent-chat-context-note p {
   margin: 0;
   color: inherit;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.55;
 }
 
 .agent-chat-context-agent {
   overflow: hidden;
   color: #2d3452;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 640;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1516,7 +1536,7 @@
 
 .agent-chat-agent-state {
   color: #59627d;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .agent-chat-sr-only {
