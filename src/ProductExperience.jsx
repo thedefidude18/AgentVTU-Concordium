@@ -432,6 +432,9 @@ function RechargeConsole({
       if (!accept?.payTo || !accept?.maxAmountRequired) {
         throw new Error("Invalid x402 Payment-Required payload.");
       }
+      if (accept.payTo === wallet.account) {
+        throw new Error("The checkout treasury is your own wallet, so this quote cannot be paid. Configure a separate AgentVTU treasury and request a new quote.");
+      }
 
       setStatusStep(`Approve ${estimatedCcd} testnet CCD transfer in Concordium Wallet…`);
       const walletProvider = providerRef?.current || await detectConcordiumWallet();

@@ -1,4 +1,10 @@
-import { ConcordiumGRPCWebClient, TransactionHash } from "@concordium/web-sdk";
+import {
+  AccountAddress,
+  ConcordiumGRPCWebClient,
+  TransactionHash,
+  TransactionKindString,
+  TransactionSummaryType,
+} from "@concordium/web-sdk";
 import { HttpError } from "../_shared.js";
 
 export const CONCORDIUM_TESTNET_NETWORK = "ccd:4221332d34e1694168c2a0c0b3fd0f27";
@@ -15,8 +21,33 @@ export function ngnToMicroCcd(amountNgn) {
   return Math.round((naira / 100) * 1_000_000);
 }
 
-export function buildPaymentRequiredChallenge({ orderId, amountMicroCcd, resourceUrl, description }) {
-  const payTo = process.env.CONCORDIUM_TREASURY_ACCOUNT || DEFAULT_TREASURY_ACCOUNT;
+function getTreasuryAccount() {
+  const configured = process.env.CONCORDIUM_TREASURY_ACCOUNT?.trim()
+    || process.env.CONCORDIUM_SPONSOR_ACCOUNT?.trim();
+  if (!configured && process.env.NODE_ENV === "production") {
+    throw new HttpError(503, "TREASURY_ACCOUNT_UNCONFIGURED", "AgentVTU has no Testnet treasury account configured. Checkout is temporarily unavailable.");
+  }
+  const account = configured || DEFAULT_TREASURY_ACCOUNT;
+  try {
+    return AccountAddress.toBase58(AccountAddress.fromBase58(account));
+  } catch {
+    throw new HttpError(503, "TREASURY_ACCOUNT_INVALID", "The AgentVTU Testnet treasury address is invalid. Configure a valid Concordium account before starting checkout.");
+  }
+}
+
+function getAccountAddress(value) {
+  if (typeof value === "string") return value;
+  if (value && typeof value.address === "string") return value.address;
+  return value?.toString?.() || "";
+}
+
+export function buildPaymentRequiredChallenge({ orderId, amountMicroCcd, resourceUrl, description, senderAccount }) {
+  const configuredPayTo = process.env.CONCORDIUM_TREASURY_ACCOUNT?.trim()
+    || process.env.CONCORDIUM_SPONSOR_ACCOUNT?.trim();
+  const payTo = getTreasuryAccount();
+  if (configuredPayTo && senderAccount && configuredPayTo === senderAccount) {
+    throw new HttpError(503, "TREASURY_SELF_PAYMENT", "The checkout treasury is the same as your wallet. Configure a separate Concordium treasury account and request a new quote.");
+  }
   const feePayer = process.env.CONCORDIUM_SPONSOR_ACCOUNT || null;
   const challenge = {
     x402Version: 1,
@@ -87,28 +118,41 @@ export async function verifyTestnetTransactionOnChain({ txHash, expectedPayTo, e
     : Object.values(status.outcomes || {}).map((o) => o?.summary);
 
   const summary = outcomes.find(Boolean);
-  if (!summary || summary.transactionType !== "accountTransaction") {
+  if (!summary || summary.type !== TransactionSummaryType.AccountTransaction) {
     throw new HttpError(402, "PAYMENT_TX_INVALID", "Transaction is not a valid Concordium account transfer.");
   }
-  if (summary.sender?.address && expectedSender && summary.sender.address !== expectedSender) {
+  if (summary.transactionType === TransactionKindString.Failed) {
+    throw new HttpError(402, "PAYMENT_REJECTED_ON_CHAIN", "Concordium rejected this payment transaction.");
+  }
+  if (![TransactionKindString.Transfer, TransactionKindString.TransferWithMemo].includes(summary.transactionType)) {
+    throw new HttpError(402, "PAYMENT_TX_INVALID", "This Concordium transaction is not a CCD account transfer.");
+  }
+  const actualSender = getAccountAddress(summary.sender);
+  if (expectedSender && actualSender !== expectedSender) {
     throw new HttpError(403, "PAYMENT_SENDER_MISMATCH", "Transaction sender does not match the verified agent owner.");
   }
-  const transferEvent = summary.events?.find((e) => e.tag === "Transferred");
-  if (!transferEvent) {
+  const transfer = summary.transfer;
+  const actualRecipient = getAccountAddress(transfer?.to);
+  if (!transfer || !actualRecipient) {
     throw new HttpError(402, "PAYMENT_REJECTED_ON_CHAIN", "The Concordium transaction did not complete a CCD transfer.");
   }
-  if (transferEvent.to?.address && expectedPayTo && transferEvent.to.address !== expectedPayTo) {
+  if (expectedPayTo && actualRecipient !== expectedPayTo) {
     throw new HttpError(403, "PAYMENT_RECIPIENT_MISMATCH", "Transaction recipient does not match AgentVTU treasury.");
   }
-  const paidMicroCcd = Number(transferEvent.amount?.microCcdAmount ?? 0);
-  if (paidMicroCcd < Number(expectedAmountMicroCcd)) {
+  let paidMicroCcd;
+  try {
+    paidMicroCcd = BigInt(transfer.amount?.microCcdAmount ?? transfer.amount);
+  } catch {
+    throw new HttpError(402, "PAYMENT_REJECTED_ON_CHAIN", "The Concordium transfer amount could not be read.");
+  }
+  if (paidMicroCcd < BigInt(expectedAmountMicroCcd)) {
     throw new HttpError(402, "PAYMENT_INSUFFICIENT", `Paid ${paidMicroCcd} microCCD, expected at least ${expectedAmountMicroCcd}.`);
   }
 
   return {
     settled: true,
     txHash: normalizedHash,
-    paidMicroCcd,
+    paidMicroCcd: Number(paidMicroCcd),
     ccdExplorerUrl: `https://testnet.ccdexplorer.io/transaction/${normalizedHash}`,
     settlementMode: "concordium-testnet-transfer",
   };
@@ -125,7 +169,10 @@ export async function verifyAndSettleConcordiumPayment({
     throw new HttpError(400, "PAYMENT_ORDER_MISMATCH", "x402 payment signature orderId does not match this purchase.");
   }
 
-  const payTo = process.env.CONCORDIUM_TREASURY_ACCOUNT || DEFAULT_TREASURY_ACCOUNT;
+  const payTo = getTreasuryAccount();
+  if (expectedSender && payTo === expectedSender) {
+    throw new HttpError(403, "TREASURY_SELF_PAYMENT", "This transaction was sent to your own wallet, so it cannot pay for the service. Request a new checkout quote for the AgentVTU treasury.");
+  }
   return verifyOnChain({
     txHash: paymentSignature.txHash,
     expectedPayTo: payTo,

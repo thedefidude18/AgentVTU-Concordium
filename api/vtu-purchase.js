@@ -65,6 +65,13 @@ export function createVtuPurchaseService({
       if (!paymentSignatureHeader) {
         const orderId = `vtu_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
         const amountMicroCcd = ngnToMicroCcd(naira);
+        const { challenge, headerValue } = buildPaymentRequiredChallenge({
+          orderId,
+          amountMicroCcd,
+          resourceUrl: "/api/vtu-purchase",
+          description: `${agent.name}: ${provider} ${serviceId} (₦${naira})`,
+          senderAccount: user.concordium_account,
+        });
         const order = await store.createVtuOrder({
           id: orderId,
           user_id: user.id,
@@ -76,13 +83,6 @@ export function createVtuPurchaseService({
           amount_micro_ccd: amountMicroCcd,
           payment_status: "PAYMENT_REQUIRED",
           fulfillment_status: "PENDING",
-        });
-
-        const { challenge, headerValue } = buildPaymentRequiredChallenge({
-          orderId,
-          amountMicroCcd,
-          resourceUrl: "/api/vtu-purchase",
-          description: `${agent.name}: ${provider} ${serviceId} (₦${naira})`,
         });
 
         return {

@@ -677,6 +677,9 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
       if (!payload.orderId || !accept?.payTo || !/^\d+$/.test(String(accept.maxAmountRequired || ""))) {
         throw new Error("The checkout service returned an invalid payment quote.");
       }
+      if (accept.payTo === sender) {
+        throw new Error("The checkout treasury is your own wallet, so this quote cannot be paid. Configure a separate AgentVTU treasury and request a new quote.");
+      }
       AccountAddress.fromBase58(accept.payTo);
       const microCcd = BigInt(accept.maxAmountRequired);
       if (microCcd <= 0n) throw new Error("The checkout service returned an invalid CCD amount.");
@@ -701,6 +704,16 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
   };
 
   const settleX402Purchase = async (actionDraft, payment) => {
+    const paymentTo = payment.payTo || draftState[actionDraft.id]?.quote?.payTo;
+    if (paymentTo && payment.body?.ownerAccount === paymentTo) {
+      updateDraftState(actionDraft.id, {
+        busy: false,
+        error: "That transaction was sent to your own wallet, not the AgentVTU treasury. It cannot pay for this service. Request a new checkout quote.",
+        step: "",
+        payment,
+      });
+      return;
+    }
     updateDraftState(actionDraft.id, {
       busy: true,
       error: "",
@@ -762,6 +775,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
         body: current.quote.body,
         orderId: current.quote.orderId,
         txHash,
+        payTo: current.quote.payTo,
       };
       updateDraftState(actionDraft.id, { payment, step: "Payment submitted. Checking finality…" });
       await settleX402Purchase(actionDraft, payment);
