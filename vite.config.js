@@ -3,7 +3,6 @@ import agentCardHandler from "./api/agent-card.js";
 import agentExecuteHandler from "./api/agent-execute.js";
 import agentsHandler from "./api/agents.js";
 import chatAuthHandler from "./api/chat-auth.js";
-import chatActionsHandler from "./api/chat-actions.js";
 import chatHandler from "./api/chat.js";
 import chatHistoryHandler from "./api/chat-history.js";
 import chatModelsHandler from "./api/chat-models.js";
@@ -50,9 +49,6 @@ export default defineConfig(({ mode }) => {
         });
         server.middlewares.use("/api/chat-auth", (req, res, next) => {
           chatAuthHandler(req, res).catch(next);
-        });
-        server.middlewares.use("/api/chat-actions", (req, res, next) => {
-          chatActionsHandler(req, res).catch(next);
         });
         server.middlewares.use("/api/chat-history", (req, res, next) => {
           chatHistoryHandler(req, res).catch(next);

@@ -84,6 +84,12 @@ function isWalletBalanceRequest(content) {
     || /\bhow much\s+(?:ccd|concordium)\s+(?:do i have|is in my account|is in my wallet)\b/i.test(content);
 }
 
+function getResponseWidgetTool(action) {
+  if (action === "balance") return "get_wallet_balance";
+  if (action === "orders") return "get_recent_orders";
+  return "";
+}
+
 function makeBalanceWidget(result) {
   return {
     type: "balance",
@@ -300,6 +306,19 @@ export default async function handler(req, res) {
     const requestCount = await store.incrementChatRateLimit(session.accountAddress, windowStart);
     if (requestCount > RATE_LIMIT_COUNT) {
       throw new HttpError(429, "CHAT_RATE_LIMITED", "Chat is temporarily rate-limited. Try again in a few minutes.");
+    }
+    const responseWidgetTool = getResponseWidgetTool(body.action);
+    if (body.action && !responseWidgetTool) {
+      throw new HttpError(400, "CHAT_ACTION_INVALID", "Choose a supported response widget.");
+    }
+    if (responseWidgetTool) {
+      const result = await executeChatTool({
+        name: responseWidgetTool,
+        arguments: {},
+        accountAddress: session.accountAddress,
+        store,
+      });
+      return json(res, 200, { action: body.action, ...result });
     }
     const result = await runAgentChat({
       accountAddress: session.accountAddress,

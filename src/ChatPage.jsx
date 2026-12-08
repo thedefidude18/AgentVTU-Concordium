@@ -486,7 +486,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
     setWidgetRefreshBusy(true);
     setWidgetRefreshState((current) => ({ ...current, [stateKey]: { busy: true, error: "" } }));
     try {
-      const result = await readJson(await fetch("/api/chat-actions", {
+      const result = await readJson(await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: widgetType }),
