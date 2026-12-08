@@ -3,6 +3,11 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/Chat", "destination": "/" }
+    { "source": "/Chat", "destination": "/" },
+    { "source": "/Services", "destination": "/" },
+    { "source": "/Agents", "destination": "/" },
+    { "source": "/Create-Agent", "destination": "/" },
+    { "source": "/Registry", "destination": "/" },
+    { "source": "/Profile", "destination": "/" }
   ]
 }
