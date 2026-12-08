@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { AccountAddress, ConcordiumGRPCWebClient } from "@concordium/web-sdk";
 import { lookupTestnetConcordiumBadge } from "../concordium-badge.js";
 import { HttpError } from "../_shared.js";
-import { ensureChatOwnedAgents } from "./chat-agent-catalog.js";
+import { CANONICAL_PLATFORM_AGENT, ensureChatOwnedAgents } from "./chat-agent-catalog.js";
 import { getIdentityStore } from "./identity-store.js";
 import { SERVICE_CAPABILITY_MAP, SERVICE_PROVIDERS } from "./vtu-catalog.js";
 import { getVtpassVariations, prepareVtpassCheckout, verifyVtpassCustomer } from "./vtpass-client.js";
@@ -59,6 +59,14 @@ export const CHAT_TOOL_DEFINITIONS = [
   {
     type: "function",
     function: {
+      name: "get_agent_directory",
+      description: "List AgentVTU agents recorded as active, with their public Registry badge addresses. Treat these as candidates and verify the chosen badge live before preparing an agent-to-agent action. This directory never includes wallet balances or private account details.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "get_service_catalog",
       description: "Read current VTpass Sandbox data bundles, cable bouquets, or internet plans with their actual variation codes and prices. Always use these returned options instead of inventing plans or prices.",
       parameters: {
@@ -107,12 +115,13 @@ export const CHAT_TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "prepare_commerce_action",
-      description: "Prepare a real VTpass Sandbox airtime, data, electricity, cable TV, or internet checkout draft using the signed-in user's selected agent. For data, cable, and internet, first call get_service_catalog and ask the user to choose one returned plan; pass its exact variationCode and amountNgn. For electricity include meterType and contactPhone. For cable include contactPhone. For Smile internet include the accountId returned by verification and a contactPhone. Only ACTIVE registered agents with the correct capability are eligible. This never creates an order, charges funds, or fulfills a purchase.",
+      description: "Prepare a real VTpass Sandbox airtime, data, electricity, cable TV, or internet checkout draft using the signed-in user's selected sending agent. For an agent-to-agent recharge, the sender must also have the agent_to_agent capability; first list and verify the recipient agent, pass its exact id, name, or badge as recipientAgentId, and provide the exact service recipient identifier. The user must confirm that identifier in the in-chat review card before a CCD quote can be requested. For data, cable, and internet, first call get_service_catalog and ask the user to choose one returned plan; pass its exact variationCode and amountNgn. For electricity include meterType and contactPhone. For cable include contactPhone. For Smile internet include the accountId returned by verification and a contactPhone. Only ACTIVE registered agents with the correct capability are eligible. This never creates an order, charges funds, or fulfills a purchase.",
       parameters: {
         type: "object",
         properties: {
           serviceId: { type: "string", enum: Object.keys(SERVICE_CAPABILITY_MAP) },
           agentId: { type: "string", minLength: 1, maxLength: 120 },
+          recipientAgentId: { type: "string", minLength: 1, maxLength: 120 },
           provider: { type: "string", minLength: 1, maxLength: 40 },
           recipient: { type: "string", minLength: 3, maxLength: 100 },
           amountNgn: { type: "integer", minimum: 50, maximum: 50000 },
@@ -130,11 +139,12 @@ export const CHAT_TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "prepare_ccd_transfer",
-      description: "Prepare a Concordium Testnet CCD transfer draft to another account or a verified active Agent Registry badge. Provide the exact Base58 account or badge address and amount in CCD. A badge address is resolved to its verified owner account. Never submits a transaction automatically.",
+      description: "Prepare a Concordium Testnet CCD transfer draft to another account or a verified active Agent Registry badge. For agent-to-agent transfers, use get_agent_directory to identify the recipient badge and list_my_agents to choose an active sending agent with send_payments or agent_to_agent permission. A badge address is resolved to its verified owner account and both agents are shown in the review card. Provide the exact recipient and amount in CCD. Never submits a transaction automatically.",
       parameters: {
         type: "object",
         properties: {
           toAddress: { type: "string", minLength: 16, maxLength: 64 },
+          senderAgentId: { type: "string", minLength: 1, maxLength: 120 },
           amountCcd: { type: "number", minimum: 0.01, maximum: 1000 },
           memo: { type: "string", maxLength: 120 },
         },
@@ -171,6 +181,68 @@ function findOwnedAgent(agents, reference) {
   return agents.find((agent) => agent.id.toLocaleLowerCase() === query)
     || agents.find((agent) => agent.name.trim().toLocaleLowerCase() === query)
     || null;
+}
+
+async function getDirectoryAgents(store) {
+  const stored = await store.listAllAgents();
+  const agents = [...stored];
+  if (!agents.some((agent) => agent.concordium_registry_token === CANONICAL_PLATFORM_AGENT.concordium_registry_token)) {
+    agents.unshift(CANONICAL_PLATFORM_AGENT);
+  }
+  return agents;
+}
+
+function isVerifiedActiveRegistryAgent(registry) {
+  return registry?.network === "testnet"
+    && registry.status === "Active"
+    && registry.verified === true
+    && typeof registry.ownerAccount === "string"
+    && registry.checks?.cardIntegrity === true;
+}
+
+async function resolveRecipientAgent(reference, { store, lookupRegistry }) {
+  const query = String(reference || "").trim();
+  if (!query) throw new HttpError(400, "RECIPIENT_AGENT_REQUIRED", "Choose a recipient agent from the AgentVTU directory or provide its Registry badge.");
+  const directory = await getDirectoryAgents(store);
+  const normalized = query.toLocaleLowerCase();
+  const matches = directory.filter((candidate) =>
+    candidate.id?.toLocaleLowerCase() === normalized
+    || candidate.name?.trim().toLocaleLowerCase() === normalized
+    || candidate.concordium_registry_token?.toLocaleLowerCase() === normalized,
+  );
+  if (matches.length > 1) {
+    throw new HttpError(409, "RECIPIENT_AGENT_AMBIGUOUS", "More than one registered agent matches that name. Choose an exact agent id: "
+      + matches.map((agent) => agent.name + " (" + agent.id + ")").join(", ") + ".");
+  }
+  const candidate = matches[0] || null;
+  const badgeAddress = candidate?.concordium_registry_token || query;
+  if (!/^[1-9A-HJ-NP-Za-km-z]{16,64}$/.test(badgeAddress)) {
+    const activeOptions = directory
+      .filter((agent) => agent.verification_status === "ACTIVE" && agent.concordium_registry_token)
+      .slice(0, 30)
+      .map((agent) => agent.name + " (" + agent.id + ")");
+    throw new HttpError(404, "RECIPIENT_AGENT_NOT_FOUND", "That recipient is not in the AgentVTU directory. Choose an active agent by exact name or id"
+      + (activeOptions.length ? ": " + activeOptions.join(", ") : "")
+      + ", or provide its Registry badge address.");
+  }
+  if (candidate && (candidate.verification_status !== "ACTIVE" || !candidate.concordium_registry_token)) {
+    throw new HttpError(403, "RECIPIENT_AGENT_NOT_ACTIVE", "The selected recipient agent is not active in AgentVTU.");
+  }
+  const registry = await lookupRegistry(badgeAddress);
+  if (!isVerifiedActiveRegistryAgent(registry)) {
+    throw new HttpError(403, "RECIPIENT_AGENT_NOT_ACTIVE", "The recipient's Agent Registry badge is not verified as active on Concordium Testnet.");
+  }
+  if (candidate?.concordium_account && candidate.concordium_account !== registry.ownerAccount) {
+    throw new HttpError(409, "RECIPIENT_AGENT_OWNER_CHANGED", "The recipient agent owner no longer matches its AgentVTU directory record. Refresh the directory before continuing.");
+  }
+  return {
+    id: candidate?.id || null,
+    name: candidate?.name || "Verified Concordium agent",
+    badgeAddress,
+    ownerAccount: registry.ownerAccount,
+    agentCardUrl: candidate?.agent_card_url || registry.agentUri || null,
+    verified: true,
+  };
 }
 
 export async function executeChatTool({
@@ -239,6 +311,24 @@ export async function executeChatTool({
         fulfillmentStatus: order.fulfillment_status,
         createdAt: order.created_at,
       })),
+    };
+  }
+  if (name === "get_agent_directory") {
+    const directory = await getDirectoryAgents(store);
+    return {
+      network: "testnet",
+      agents: directory
+        .filter((agent) => agent.verification_status === "ACTIVE" && agent.concordium_registry_token)
+        .slice(0, 50)
+        .map((agent) => ({
+          id: agent.id,
+          name: agent.name,
+          purpose: agent.purpose,
+          badgeAddress: agent.concordium_registry_token,
+          agentCardUrl: agent.agent_card_url || null,
+          status: agent.registry_status || agent.verification_status,
+        })),
+      note: "Verify the selected badge live before preparing a transfer or service checkout. Service recipient phone numbers are not part of the Registry card.",
     };
   }
   if (name === "get_service_catalog") {
@@ -322,9 +412,26 @@ export async function executeChatTool({
     if (!Array.isArray(permissions.allowedCapabilities) || !permissions.allowedCapabilities.includes(capability)) {
       throw new HttpError(403, "CHAT_CAPABILITY_NOT_ALLOWED", "This agent is not permitted to perform that service.");
     }
+    if (args.recipientAgentId && !permissions.allowedCapabilities.includes("agent_to_agent")) {
+      throw new HttpError(403, "CHAT_A2A_CAPABILITY_REQUIRED", "The sending agent needs the agent_to_agent permission for an agent-to-agent service checkout.");
+    }
     const maxAmountNgn = Number(permissions.maxAmountNgn || 0);
     if (amountNgn > maxAmountNgn) {
       throw new HttpError(403, "CHAT_SPENDING_LIMIT_EXCEEDED", `That amount exceeds the agent's ₦${maxAmountNgn} spending limit.`);
+    }
+
+    const recipientAgent = args.recipientAgentId
+      ? await resolveRecipientAgent(args.recipientAgentId, { store, lookupRegistry })
+      : null;
+    if (recipientAgent?.id === agent.id || recipientAgent?.badgeAddress === agent.concordium_registry_token) {
+      throw new HttpError(400, "RECIPIENT_AGENT_SELF", "Choose a different agent as the service recipient.");
+    }
+    const registry = await lookupRegistry(agent.concordium_registry_token);
+    if (
+      !isVerifiedActiveRegistryAgent(registry)
+      || registry.ownerAccount !== accountAddress
+    ) {
+      throw new HttpError(403, "CHAT_REGISTRY_VERIFICATION_FAILED", "The Agent Registry must confirm the sending agent and its owner before preparing this action.");
     }
 
     const serviceDetails = await prepareVtpassCheckout({
@@ -338,19 +445,9 @@ export async function executeChatTool({
         contactPhone: args.contactPhone,
         accountId: args.accountId,
         subscriptionType: "change",
+        ...(recipientAgent ? { recipientAgent } : {}),
       },
     });
-
-    const registry = await lookupRegistry(agent.concordium_registry_token);
-    if (
-      registry.network !== "testnet" ||
-      registry.status !== "Active" ||
-      registry.ownerAccount !== accountAddress ||
-      registry.verified !== true ||
-      registry.checks?.cardIntegrity !== true
-    ) {
-      throw new HttpError(403, "CHAT_REGISTRY_VERIFICATION_FAILED", "The Agent Registry must confirm this agent and its card before a protected action can be prepared.");
-    }
 
     return {
       draft: {
@@ -362,6 +459,7 @@ export async function executeChatTool({
         serviceDetails,
         agentId: agent.id,
         agentName: agent.name,
+        recipientAgent,
         requiresUserApproval: true,
       },
       note: "Draft prepared only. No order was created, and no payment or fulfillment was performed.",
@@ -378,28 +476,39 @@ export async function executeChatTool({
       if (!/^[1-9A-HJ-NP-Za-km-z]{16,64}$/.test(recipientAddress)) {
         throw new HttpError(400, "INVALID_RECIPIENT_ADDRESS", "Provide a valid Concordium account address or active Agent Registry badge address.");
       }
-      const registry = await lookupRegistry(recipientAddress);
-      if (
-        registry.network !== "testnet" ||
-        registry.status !== "Active" ||
-        registry.verified !== true ||
-        typeof registry.ownerAccount !== "string"
-      ) {
-        throw new HttpError(400, "RECIPIENT_AGENT_NOT_ACTIVE", "That Agent Registry badge is not verified as an active Testnet agent.");
-      }
-      toAddress = registry.ownerAccount;
+      recipientAgent = await resolveRecipientAgent(recipientAddress, { store, lookupRegistry });
+      toAddress = recipientAgent.ownerAccount;
       try {
         AccountAddress.fromBase58(toAddress);
       } catch {
         throw new HttpError(502, "RECIPIENT_AGENT_OWNER_INVALID", "The Registry returned an invalid owner account for that agent.");
       }
-      recipientAgent = {
-        badgeAddress: recipientAddress,
-        verified: true,
-      };
     }
+    if (recipientAgent && (!user || user.concordium_identity_status !== "VERIFIED")) {
+      throw new HttpError(403, "CHAT_IDENTITY_REQUIRED", "Complete Concordium ID verification before preparing an agent-to-agent CCD transfer.");
+    }
+    if (recipientAgent) requireOwner(user, accountAddress);
     if (toAddress === accountAddress) {
       throw new HttpError(400, "CCD_SELF_TRANSFER", "Choose a recipient account that is different from your own.");
+    }
+    let senderAgent = null;
+    if (recipientAgent) {
+      const ownedAgents = await getOwnedAgents();
+      senderAgent = findOwnedAgent(ownedAgents, args.senderAgentId || selectedAgentId);
+      if (!senderAgent || senderAgent.verification_status !== "ACTIVE" || !senderAgent.concordium_registry_token) {
+        throw new HttpError(403, "SENDER_AGENT_NOT_ACTIVE", "Choose one of your active registered agents as the sender for this agent-to-agent CCD transfer.");
+      }
+      const senderPermissions = senderAgent.permissions_json?.allowedCapabilities || [];
+      if (!senderPermissions.includes("send_payments") && !senderPermissions.includes("agent_to_agent")) {
+        throw new HttpError(403, "SENDER_AGENT_CAPABILITY_REQUIRED", "The sending agent must have the send_payments or agent_to_agent capability to prepare an agent-to-agent CCD transfer.");
+      }
+      const senderRegistry = await lookupRegistry(senderAgent.concordium_registry_token);
+      if (!isVerifiedActiveRegistryAgent(senderRegistry) || senderRegistry.ownerAccount !== accountAddress) {
+        throw new HttpError(403, "SENDER_AGENT_REGISTRY_INVALID", "The sending agent's active Testnet badge and owner could not be verified.");
+      }
+      if (senderAgent.concordium_registry_token === recipientAgent.badgeAddress) {
+        throw new HttpError(400, "RECIPIENT_AGENT_SELF", "Choose a different registered agent as the transfer recipient.");
+      }
     }
     const amountText = String(args.amountCcd ?? "");
     const amountParts = amountText.match(/^(0|[1-9]\d*)(?:\.(\d{1,6}))?$/);
@@ -415,6 +524,8 @@ export async function executeChatTool({
       draft: {
         id: crypto.randomUUID(),
         kind: "ccd_transfer",
+        agentId: senderAgent?.id || null,
+        agentName: senderAgent?.name || null,
         toAddress,
         recipientAgent,
         amountCcd: amountMicroCcd / 1_000_000,

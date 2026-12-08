@@ -482,6 +482,24 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
     return saved.conversation;
   };
 
+  const persistA2AActivity = async (text) => {
+    const record = {
+      id: String(Date.now()) + "-a2a-record",
+      role: "assistant",
+      text,
+      createdAt: new Date().toISOString(),
+    };
+    const updatedMessages = [...messages, record];
+    setMessages(updatedMessages);
+    try {
+      await persistConversation(updatedMessages);
+    } catch (error) {
+      setHistoryError(error instanceof Error
+        ? "The A2A action completed, but its Chat history record could not be saved. " + error.message
+        : "The A2A action completed, but its Chat history record could not be saved.");
+    }
+  };
+
   const refreshResponseWidget = async (messageId, widgetType) => {
     const stateKey = `${messageId}:${widgetType}`;
     if (!authenticated || widgetRefreshBusy || busy || historyBusy) return;
@@ -645,6 +663,14 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
   };
 
   const prepareX402Quote = async (actionDraft) => {
+    if (actionDraft.recipientAgent && !draftState[actionDraft.id]?.recipientAgentConfirmed) {
+      updateDraftState(actionDraft.id, {
+        busy: false,
+        error: "Confirm that this service recipient number or account belongs to the selected recipient agent before requesting a CCD quote.",
+        step: "",
+      });
+      return;
+    }
     updateDraftState(actionDraft.id, { busy: true, error: "", step: "Requesting a live Testnet quote…" });
     try {
       const userId = getStoredUserId();
@@ -750,6 +776,22 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
         receipt: payload,
         errorDetails: null,
       });
+      if (actionDraft.recipientAgent) {
+        const txHash = payload.settlement?.txHash || payment.txHash;
+        const explorerUrl = payload.settlement?.ccdExplorerUrl
+          || (txHash ? "https://testnet.ccdexplorer.io/transaction/" + txHash : "");
+        const fulfillmentStatus = payload.order?.fulfillment_status || "PENDING";
+        const quoteAmountMicroCcd = draftState[actionDraft.id]?.quote?.amountMicroCcd || 0;
+        await persistA2AActivity(
+          "Agent-to-agent " + actionDraft.serviceId + " order: " + actionDraft.agentName + " → " + actionDraft.recipientAgent.name + ".\n\n"
+          + "Service: " + actionDraft.provider + " " + actionDraft.serviceId + " · ₦" + new Intl.NumberFormat("en-NG").format(actionDraft.amountNgn) + "\n"
+          + "Concordium: payment settled (" + formatCcd(quoteAmountMicroCcd) + " CCD).\n"
+          + "VTpass status: " + String(fulfillmentStatus).toLowerCase().replaceAll("_", " ") + ".\n"
+          + (payload.fulfillment?.requestId ? "VTpass request: " + payload.fulfillment.requestId + "\n" : "")
+          + (payload.order?.id ? "Order: " + payload.order.id + "\n" : "")
+          + (explorerUrl ? "[View Concordium settlement](" + explorerUrl + ")" : ""),
+        );
+      }
     } catch (error) {
       updateDraftState(actionDraft.id, {
         busy: false,
@@ -823,6 +865,14 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
           explorerUrl: "https://testnet.ccdexplorer.io/transaction/" + txHash,
         },
       });
+      if (actionDraft.recipientAgent?.verified) {
+        await persistA2AActivity(
+          "Agent-to-agent CCD transfer submitted: " + actionDraft.agentName + " → " + actionDraft.recipientAgent.name + ".\n\n"
+          + "Amount: " + formatCcd(microCcd) + " CCD\n"
+          + "Recipient owner account: " + shortAddress(actionDraft.toAddress) + "\n"
+          + "[View Concordium Testnet transaction](https://testnet.ccdexplorer.io/transaction/" + txHash + ")",
+        );
+      }
     } catch (error) {
       updateDraftState(actionDraft.id, {
         busy: false,
@@ -1085,12 +1135,14 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                 <span className="agent-chat-action-icon"><img src={concordiumBadge} alt="" /></span>
                                 <div>
                                   <span className="agent-chat-draft-label">CONCORDIUM TESTNET</span>
-                                  <h3>Send CCD</h3>
+                                  <h3>{actionDraft.recipientAgent?.name ? "Send CCD to " + actionDraft.recipientAgent.name : "Send CCD"}</h3>
                                 </div>
                                 <span className="agent-chat-review-state">Review</span>
                               </div>
                               <dl className="agent-chat-action-details">
                                 <div><dt>Amount</dt><dd>{formatCcd(actionDraft.amountMicroCcd)} CCD</dd></div>
+                                {actionDraft.agentName && <div><dt>Sending agent</dt><dd>{actionDraft.agentName}</dd></div>}
+                                {actionDraft.recipientAgent?.name && <div><dt>Recipient agent</dt><dd>{actionDraft.recipientAgent.name}</dd></div>}
                                 <div><dt>To account</dt><dd title={actionDraft.toAddress}><code>{shortAddress(actionDraft.toAddress)}</code></dd></div>
                                 {actionDraft.recipientAgent?.verified && (
                                   <div>
@@ -1120,7 +1172,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                 </>
                               )}
                               {actionDraft.recipientAgent?.verified && !state.receipt && (
-                                <p className="agent-chat-action-footnote">This transfers CCD to the verified agent owner account above, not to the badge contract.</p>
+                                <p className="agent-chat-action-footnote">This transfers CCD from your connected wallet to the verified recipient agent owner account, not to the badge contract.</p>
                               )}
                             </article>
                           );
@@ -1140,7 +1192,23 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                             <dl className="agent-chat-action-details">
                               <div><dt>Recipient</dt><dd>{actionDraft.recipient}</dd></div>
                               <div><dt>NGN quote</dt><dd><span className="agent-chat-currency-amount"><img src={CNGN_LOGO} alt="" />₦{new Intl.NumberFormat("en-NG").format(actionDraft.amountNgn)}</span></dd></div>
-                              <div><dt>Agent</dt><dd>{actionDraft.agentName}</dd></div>
+                              <div><dt>Sending agent</dt><dd>{actionDraft.agentName}</dd></div>
+                              {actionDraft.recipientAgent && (
+                                <div>
+                                  <dt>Recipient agent</dt>
+                                  <dd title={actionDraft.recipientAgent.badgeAddress}>
+                                    {actionDraft.recipientAgent.name} · Registry verified
+                                  </dd>
+                                </div>
+                              )}
+                              {actionDraft.recipientAgent && (
+                                <div>
+                                  <dt>Registry badge</dt>
+                                  <dd title={actionDraft.recipientAgent.badgeAddress}>
+                                    <code>{shortAddress(actionDraft.recipientAgent.badgeAddress)}</code>
+                                  </dd>
+                                </div>
+                              )}
                               {actionDraft.serviceDetails?.variationName && <div><dt>Plan</dt><dd>{actionDraft.serviceDetails.variationName}</dd></div>}
                               {actionDraft.serviceDetails?.meterType && <div><dt>Meter</dt><dd>{actionDraft.serviceDetails.meterType}</dd></div>}
                               {actionDraft.serviceDetails?.contactPhone && <div><dt>Contact phone</dt><dd>{actionDraft.serviceDetails.contactPhone}</dd></div>}
@@ -1149,6 +1217,21 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                               {state.quote && <div><dt>Quoted payment</dt><dd><span className="agent-chat-currency-amount"><img src={concordiumBadge} alt="" />{formatCcd(state.quote.amountMicroCcd)} CCD</span></dd></div>}
                               {state.quote && <div><dt>Pay to</dt><dd title={state.quote.payTo}><code>{shortAddress(state.quote.payTo)}</code></dd></div>}
                             </dl>
+                            {actionDraft.recipientAgent && !state.quote && !state.payment && !state.receipt && (
+                              <label className="agent-chat-recipient-confirm">
+                                <input
+                                  type="checkbox"
+                                  checked={state.recipientAgentConfirmed === true}
+                                  onChange={(event) => updateDraftState(actionDraft.id, {
+                                    recipientAgentConfirmed: event.target.checked,
+                                    error: "",
+                                  })}
+                                />
+                                <span>
+                                  I confirmed <strong>{actionDraft.recipient}</strong> with <strong>{actionDraft.recipientAgent.name}</strong> as the correct service recipient.
+                                </span>
+                              </label>
+                            )}
                             {state.step && <p className="agent-chat-action-progress" role="status">{state.step}</p>}
                             {state.error && (
                               <div className="agent-chat-action-error" role="alert">
@@ -1188,27 +1271,31 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                               </>
                             ) : (
                               <div className="agent-chat-action-buttons">
-                                <button type="button" className="agent-chat-primary-action" onClick={() => prepareX402Quote(actionDraft)} disabled={state.busy || widgetRefreshBusy || busy || historyBusy}>
+                                <button type="button" className="agent-chat-primary-action" onClick={() => prepareX402Quote(actionDraft)} disabled={state.busy || widgetRefreshBusy || busy || historyBusy || Boolean(actionDraft.recipientAgent && !state.recipientAgentConfirmed)}>
                                   {state.busy ? "Getting quote…" : "Get live CCD quote"}
                                   {!state.busy && <ChatIcon name="arrow" size={15} />}
                                 </button>
-                                <button
-                                  type="button"
-                                  className="agent-chat-secondary-action"
-                                  onClick={() => onOpenService(actionDraft.serviceId, {
-                                    provider: actionDraft.provider,
-                                    recipient: actionDraft.recipient,
-                                    amount: actionDraft.amountNgn,
-                                    agentId: actionDraft.agentId,
-                                    ...actionDraft.serviceDetails,
-                                  })}
-                                >
-                                  Edit details
-                                </button>
+                                {!actionDraft.recipientAgent && (
+                                  <button
+                                    type="button"
+                                    className="agent-chat-secondary-action"
+                                    onClick={() => onOpenService(actionDraft.serviceId, {
+                                      provider: actionDraft.provider,
+                                      recipient: actionDraft.recipient,
+                                      amount: actionDraft.amountNgn,
+                                      agentId: actionDraft.agentId,
+                                      ...actionDraft.serviceDetails,
+                                    })}
+                                  >
+                                    Edit details
+                                  </button>
+                                )}
                               </div>
                             )}
                             <p className="agent-chat-action-footnote">
-                              {state.receipt?.order?.payment_status === "SETTLED" || state.payment
+                              {actionDraft.recipientAgent && !state.payment && !state.receipt
+                                ? "Your Concordium Wallet pays only after you review the exact CCD amount and approve it."
+                                : state.receipt?.order?.payment_status === "SETTLED" || state.payment
                                 ? "Concordium payment submitted; check the fulfillment status above."
                                 : "Review and approve the CCD payment in Concordium Wallet."}
                             </p>

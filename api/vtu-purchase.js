@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { HttpError, json, queryValue, readJsonBody, sendHttpError } from "./_shared.js";
 import { createAgentVerificationMiddleware } from "./_lib/agent-verification-middleware.js";
 import { getIdentityStore } from "./_lib/identity-store.js";
+import { lookupTestnetConcordiumBadge } from "./concordium-badge.js";
 import { fulfillWithVtpass, getVtpassVariations, prepareVtpassCheckout, verifyVtpassCustomer } from "./_lib/vtpass-client.js";
 import {
   buildPaymentRequiredChallenge,
@@ -15,6 +16,7 @@ import { SERVICE_CAPABILITY_MAP, SERVICE_PROVIDERS } from "./_lib/vtu-catalog.js
 export function createVtuPurchaseService({
   store = getIdentityStore(),
   enforceAgentVerification = createAgentVerificationMiddleware({ store }),
+  verifyRecipientAgent = lookupTestnetConcordiumBadge,
   settlePayment = verifyAndSettleConcordiumPayment,
   fulfill = fulfillWithVtpass,
 } = {}) {
@@ -64,15 +66,55 @@ export function createVtuPurchaseService({
         capability,
         amountNgn: naira,
       });
+      if (
+        serviceDetails?.recipientAgent
+        && !agent.permissions_json?.allowedCapabilities?.includes("agent_to_agent")
+      ) {
+        throw new HttpError(403, "CHAT_A2A_CAPABILITY_REQUIRED", "The sending agent needs the agent_to_agent permission for an agent-to-agent service checkout.");
+      }
 
       // 2. If no x402 PAYMENT-SIGNATURE header, return 402 Payment Required challenge
       if (!paymentSignatureHeader) {
+        let checkoutServiceDetails = serviceDetails || {};
+        const recipientAgent = checkoutServiceDetails.recipientAgent;
+        if (recipientAgent) {
+          if (
+            typeof recipientAgent.badgeAddress !== "string" ||
+            recipientAgent.badgeAddress === agent.concordium_registry_token
+          ) {
+            throw new HttpError(400, "RECIPIENT_AGENT_INVALID", "Choose a different verified agent as the service recipient.");
+          }
+          const currentRegistry = await verifyRecipientAgent(recipientAgent.badgeAddress);
+          if (
+            currentRegistry.network !== "testnet" ||
+            currentRegistry.status !== "Active" ||
+            currentRegistry.verified !== true ||
+            currentRegistry.checks?.cardIntegrity !== true ||
+            !currentRegistry.ownerAccount
+          ) {
+            throw new HttpError(403, "RECIPIENT_AGENT_NOT_ACTIVE", "The selected recipient agent is no longer verified as active on Concordium Testnet.");
+          }
+          if (recipientAgent.ownerAccount && recipientAgent.ownerAccount !== currentRegistry.ownerAccount) {
+            throw new HttpError(409, "RECIPIENT_AGENT_OWNER_CHANGED", "The recipient agent's verified owner changed. Prepare a fresh Chat action.");
+          }
+          checkoutServiceDetails = {
+            ...checkoutServiceDetails,
+            recipientAgent: {
+              id: recipientAgent.id || null,
+              name: recipientAgent.name || "Verified Concordium agent",
+              badgeAddress: currentRegistry.tokenAddress,
+              ownerAccount: currentRegistry.ownerAccount,
+              agentCardUrl: recipientAgent.agentCardUrl || currentRegistry.agentUri || null,
+              verified: true,
+            },
+          };
+        }
         const preparedServiceDetails = await prepareVtpassCheckout({
           serviceId,
           provider: provider.trim(),
           recipient: orderRecipient,
           amountNgn: naira,
-          serviceDetails,
+          serviceDetails: checkoutServiceDetails,
         });
         const orderId = `vtu_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
         const amountMicroCcd = ngnToMicroCcd(naira);
@@ -191,6 +233,7 @@ export function createVtuPurchaseService({
           amountNgn: order.amount_ngn,
           amountMicroCcd: order.amount_micro_ccd,
           vtpassRequestId: fulfillment.requestId,
+          recipientAgent: order.service_details_json?.recipientAgent || null,
         },
       });
 
