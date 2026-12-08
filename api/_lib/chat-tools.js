@@ -311,7 +311,7 @@ export async function executeChatTool({
         fulfillmentStatus: order.fulfillment_status,
         vtpassRequestId: order.vtpass_request_id || null,
         transactionHash: order.tx_hash || null,
-        explorerUrl: order.tx_hash ? `https://testnet.ccdexplorer.io/transaction/${order.tx_hash}` : null,
+        explorerUrl: order.tx_hash ? `https://ccdexplorer.io/testnet/transaction/${order.tx_hash}` : null,
         createdAt: order.created_at,
       })),
     };

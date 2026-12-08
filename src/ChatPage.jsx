@@ -818,7 +818,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
       if (actionDraft.recipientAgent) {
         const txHash = payload.settlement?.txHash || payment.txHash;
         const explorerUrl = payload.settlement?.ccdExplorerUrl
-          || (txHash ? "https://testnet.ccdexplorer.io/transaction/" + txHash : "");
+          || (txHash ? "https://ccdexplorer.io/testnet/transaction/" + txHash : "");
         const fulfillmentStatus = payload.order?.fulfillment_status || "PENDING";
         const quoteAmountMicroCcd = draftState[actionDraft.id]?.quote?.amountMicroCcd || 0;
         await persistA2AActivity(
@@ -966,7 +966,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
         step: "",
         receipt: {
           txHash,
-          explorerUrl: "https://testnet.ccdexplorer.io/transaction/" + txHash,
+          explorerUrl: "https://ccdexplorer.io/testnet/transaction/" + txHash,
         },
       });
       if (actionDraft.recipientAgent?.verified) {
@@ -974,7 +974,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
           "Agent-to-agent CCD transfer submitted: " + actionDraft.agentName + " → " + actionDraft.recipientAgent.name + ".\n\n"
           + "Amount: " + formatCcd(microCcd) + " CCD\n"
           + "Recipient owner account: " + shortAddress(actionDraft.toAddress) + "\n"
-          + "[View Concordium Testnet transaction](https://testnet.ccdexplorer.io/transaction/" + txHash + ")",
+          + "[View Concordium Testnet transaction](https://ccdexplorer.io/testnet/transaction/" + txHash + ")",
         );
       }
     } catch (error) {

@@ -42,7 +42,7 @@ export function createVtuPurchaseService({
       if (order.fulfillment_status === "FULFILLED") {
         return {
           order: { id: order.id, payment_status: order.payment_status, fulfillment_status: order.fulfillment_status, tx_hash: order.tx_hash, vtpass_request_id: order.vtpass_request_id },
-          settlement: { txHash: order.tx_hash, ccdExplorerUrl: `https://testnet.ccdexplorer.io/transaction/${order.tx_hash}` },
+          settlement: { txHash: order.tx_hash, ccdExplorerUrl: `https://ccdexplorer.io/testnet/transaction/${order.tx_hash}` },
           fulfillment: order.vtpass_response_json || { outcome: "FULFILLED", status: "delivered", requestId: order.vtpass_request_id },
           alreadyFulfilled: true,
         };
@@ -82,7 +82,7 @@ export function createVtuPurchaseService({
           tx_hash: completedOrder.tx_hash,
           vtpass_request_id: completedOrder.vtpass_request_id,
         },
-        settlement: { txHash: completedOrder.tx_hash, ccdExplorerUrl: `https://testnet.ccdexplorer.io/transaction/${completedOrder.tx_hash}` },
+        settlement: { txHash: completedOrder.tx_hash, ccdExplorerUrl: `https://ccdexplorer.io/testnet/transaction/${completedOrder.tx_hash}` },
         fulfillment,
         alreadyFulfilled: false,
       };

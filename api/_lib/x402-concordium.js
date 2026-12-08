@@ -153,7 +153,7 @@ export async function verifyTestnetTransactionOnChain({ txHash, expectedPayTo, e
     settled: true,
     txHash: normalizedHash,
     paidMicroCcd: Number(paidMicroCcd),
-    ccdExplorerUrl: `https://testnet.ccdexplorer.io/transaction/${normalizedHash}`,
+    ccdExplorerUrl: `https://ccdexplorer.io/testnet/transaction/${normalizedHash}`,
     settlementMode: "concordium-testnet-transfer",
   };
 }

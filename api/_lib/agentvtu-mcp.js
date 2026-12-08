@@ -213,7 +213,7 @@ export function createAgentVtuMcpServer({
       paymentStatus: order.payment_status,
       fulfillmentStatus: order.fulfillment_status,
       transactionHash: order.tx_hash || null,
-      explorerUrl: order.tx_hash ? `https://testnet.ccdexplorer.io/transaction/${order.tx_hash}` : null,
+      explorerUrl: order.tx_hash ? `https://ccdexplorer.io/testnet/transaction/${order.tx_hash}` : null,
       vtpassRequestId: order.vtpass_request_id || null,
       createdAt: order.created_at,
     })) });
@@ -345,7 +345,7 @@ export function createAgentVtuMcpServer({
         paymentStatus: order.payment_status,
         fulfillmentStatus: order.fulfillment_status,
         transactionHash: order.tx_hash,
-        explorerUrl: `https://testnet.ccdexplorer.io/transaction/${order.tx_hash}`,
+        explorerUrl: `https://ccdexplorer.io/testnet/transaction/${order.tx_hash}`,
         vtpassRequestId: order.vtpass_request_id || null,
         vtpassStatus: previous.status || null,
         alreadySettled: true,
@@ -489,7 +489,7 @@ export function createAgentVtuMcpServer({
       type: event.event_type,
       result: event.verification_result,
       transactionHash: event.transaction_hash || null,
-      explorerUrl: event.transaction_hash ? `https://testnet.ccdexplorer.io/transaction/${event.transaction_hash}` : null,
+      explorerUrl: event.transaction_hash ? `https://ccdexplorer.io/testnet/transaction/${event.transaction_hash}` : null,
       createdAt: event.created_at,
     })) });
   });

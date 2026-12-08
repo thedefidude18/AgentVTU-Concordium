@@ -286,7 +286,7 @@ function Dashboard({ wallet, onConnect, navigate, openService }) {
                     <div className="leaderboard-sub">
                       {order.recipient} · Payment {order.payment_status.toLowerCase().replaceAll("_", " ")} · Fulfillment {(order.fulfillment_status || "pending").toLowerCase().replaceAll("_", " ")}
                       {order.tx_hash && (
-                        <> · <a href={`https://testnet.ccdexplorer.io/transaction/${order.tx_hash}`} target="_blank" rel="noreferrer">CCDExplorer</a></>
+                        <> · <a href={`https://ccdexplorer.io/testnet/transaction/${order.tx_hash}`} target="_blank" rel="noreferrer">CCDExplorer</a></>
                       )}
                     </div>
                   </div>

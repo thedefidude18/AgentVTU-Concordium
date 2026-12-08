@@ -71,7 +71,7 @@ async function setupVerifiedActiveAgent() {
       settled: true,
       txHash: TX_HASH,
       paidMicroCcd: expectedAmountMicroCcd,
-      ccdExplorerUrl: `https://testnet.ccdexplorer.io/transaction/${TX_HASH}`,
+      ccdExplorerUrl: `https://ccdexplorer.io/testnet/transaction/${TX_HASH}`,
       settlementMode: "concordium-testnet-transfer",
       orderId: expectedOrderId,
     }),
