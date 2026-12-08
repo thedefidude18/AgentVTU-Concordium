@@ -77,6 +77,30 @@ function normalizeCatalogPlanName(value) {
     .trim();
 }
 
+function matchSelectedCatalogPlan(variations, selectionText, variationCode = "") {
+  const selection = normalizeCatalogPlanName(selectionText);
+  const namedMatches = (variations || []).filter((variation) => {
+    const name = normalizeCatalogPlanName(variation.name);
+    return name && (selection === name || selection.includes(name) || name.includes(selection));
+  });
+  if (namedMatches.length === 1) return namedMatches[0];
+
+  const features = selection.match(/\b\d+(?:\s+\d+)?\s+(?:gb|mb)\b|\b\d+\s+(?:days?|weeks?|months?)\b/g) || [];
+  if (features.length) {
+    const featureMatches = (variations || []).filter((variation) => {
+      const name = normalizeCatalogPlanName(variation.name);
+      return features.every((feature) => name.includes(feature));
+    });
+    if (featureMatches.length === 1) return featureMatches[0];
+  }
+
+  const codeMatch = (variations || []).find((variation) => variation.code === variationCode);
+  if (codeMatch && features.length && features.every((feature) => normalizeCatalogPlanName(codeMatch.name).includes(feature))) {
+    return codeMatch;
+  }
+  return null;
+}
+
 function hasExplicitPlanPriceConfirmation(messages, amountNgn, fromIndex = 0) {
   const numericAmount = Number(amountNgn);
   if (!Number.isInteger(numericAmount)) return false;
@@ -403,10 +427,9 @@ export async function runAgentChat({
               selectedAgentId,
               store,
             });
-            const selectedPlan = catalog.variations?.find((variation) =>
-              normalizeCatalogPlanName(variation.name) === normalizeCatalogPlanName(selectedPlanChoice.text));
+            const selectedPlan = matchSelectedCatalogPlan(catalog.variations, selectedPlanChoice.text, args.variationCode);
             if (!selectedPlan) {
-              throw new HttpError(400, "VTPASS_PLAN_INVALID", "That selected plan no longer exactly matches a whole-naira plan in VTpass's current catalog. No checkout draft was created; refresh the current plans and select an exact option.");
+              throw new HttpError(400, "VTPASS_PLAN_INVALID", "I couldn't match that selection to a purchasable whole-naira plan in VTpass's current catalog. No checkout draft was created; refresh the plans and choose a listed option.");
             }
             const requestedAmount = Number(args.amountNgn);
             if (requestedAmount !== selectedPlan.amountNgn && !hasExplicitPlanPriceConfirmation(history, selectedPlan.amountNgn, selectedPlanChoice.index)) {
@@ -437,12 +460,15 @@ export async function runAgentChat({
         const toolError = getToolError(error);
         toolErrors.push(toolError);
         if (toolName === "prepare_commerce_action") {
+          const failureDetails = /\bno (?:checkout )?draft\b/i.test(toolError.message)
+            ? toolError.message
+            : `${toolError.message} No checkout draft, order, or payment was created.`;
           return {
-            message: `I couldn't prepare that checkout: ${toolError.message} No checkout draft, order, or payment was created.`,
+            message: `I couldn't prepare that checkout: ${failureDetails}`,
             model,
             drafts,
             widgets,
-            toolErrors,
+            toolErrors: [],
           };
         }
         result = { error: toolError };
