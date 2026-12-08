@@ -16,6 +16,7 @@ import { SERVICE_CAPABILITY_MAP, SERVICE_PROVIDERS } from "./_lib/vtu-catalog.js
 export function createVtuPurchaseService({
   store = getIdentityStore(),
   enforceAgentVerification = createAgentVerificationMiddleware({ store }),
+  createPaymentChallenge = buildPaymentRequiredChallenge,
   verifyRecipientAgent = lookupTestnetConcordiumBadge,
   settlePayment = verifyAndSettleConcordiumPayment,
   fulfill = fulfillWithVtpass,
@@ -42,7 +43,11 @@ export function createVtuPurchaseService({
       if (order.fulfillment_status === "FULFILLED") {
         return {
           order: { id: order.id, payment_status: order.payment_status, fulfillment_status: order.fulfillment_status, tx_hash: order.tx_hash, vtpass_request_id: order.vtpass_request_id },
-          settlement: { txHash: order.tx_hash, ccdExplorerUrl: `https://ccdexplorer.io/testnet/transaction/${order.tx_hash}` },
+          settlement: {
+            txHash: order.tx_hash,
+            ccdExplorerUrl: `https://ccdexplorer.io/testnet/transaction/${order.tx_hash}`,
+            ...order.service_details_json?.x402Settlement,
+          },
           fulfillment: order.vtpass_response_json || { outcome: "FULFILLED", status: "delivered", requestId: order.vtpass_request_id },
           alreadyFulfilled: true,
         };
@@ -82,7 +87,11 @@ export function createVtuPurchaseService({
           tx_hash: completedOrder.tx_hash,
           vtpass_request_id: completedOrder.vtpass_request_id,
         },
-        settlement: { txHash: completedOrder.tx_hash, ccdExplorerUrl: `https://ccdexplorer.io/testnet/transaction/${completedOrder.tx_hash}` },
+        settlement: {
+          txHash: completedOrder.tx_hash,
+          ccdExplorerUrl: `https://ccdexplorer.io/testnet/transaction/${completedOrder.tx_hash}`,
+          ...completedOrder.service_details_json?.x402Settlement,
+        },
         fulfillment,
         alreadyFulfilled: false,
       };
@@ -180,7 +189,7 @@ export function createVtuPurchaseService({
         });
         const orderId = `vtu_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
         const amountMicroCcd = ngnToMicroCcd(naira);
-        const { challenge, headerValue } = buildPaymentRequiredChallenge({
+        const { challenge, headerValue } = createPaymentChallenge({
           orderId,
           amountMicroCcd,
           resourceUrl: "/api/vtu-purchase",
@@ -220,7 +229,11 @@ export function createVtuPurchaseService({
 
       // 3. Verify & settle x402 payment on Concordium testnet
       const parsedSig = parsePaymentSignatureHeader(paymentSignatureHeader);
-      const order = await store.getVtuOrder(parsedSig.orderId);
+      const x402OrderId = parsedSig?.accepted?.extra?.orderId;
+      if (parsedSig?.x402Version !== 2 || typeof x402OrderId !== "string" || !x402OrderId) {
+        throw new HttpError(400, "INVALID_X402_V2_PAYLOAD", "The PAYMENT-SIGNATURE header must contain the full x402 v2 payload for this checkout.");
+      }
+      const order = await store.getVtuOrder(x402OrderId);
       if (!order || order.user_id !== user.id || order.agent_id !== agent.id) {
         throw new HttpError(404, "ORDER_NOT_FOUND", "x402 order not found for this user and agent.");
       }
@@ -237,7 +250,7 @@ export function createVtuPurchaseService({
       }
 
       const settlement = await settlePayment({
-        paymentSignature: parsedSig,
+        paymentPayload: parsedSig,
         expectedOrderId: order.id,
         expectedSender: user.concordium_account,
         expectedAmountMicroCcd: order.amount_micro_ccd,
@@ -246,6 +259,16 @@ export function createVtuPurchaseService({
       await store.updateVtuOrder(order.id, {
         payment_status: "SETTLED",
         tx_hash: settlement.txHash,
+        service_details_json: {
+          ...(order.service_details_json || {}),
+          x402Settlement: {
+            x402Version: 2,
+            paymentScheme: "exact",
+            settlementMode: settlement.settlementMode,
+            sponsorAccount: settlement.sponsorAccount,
+            payer: settlement.payer,
+          },
+        },
       });
 
       // 4. Fulfill via VTpass sandbox
@@ -304,6 +327,11 @@ export function createVtuPurchaseService({
           amountMicroCcd: order.amount_micro_ccd,
           vtpassRequestId: fulfillment.requestId,
           recipientAgent: order.service_details_json?.recipientAgent || null,
+          x402Version: 2,
+          paymentScheme: "exact",
+          settlementMode: settlement.settlementMode,
+          sponsorAccount: settlement.sponsorAccount,
+          payer: settlement.payer,
         },
       });
 
@@ -325,6 +353,8 @@ export function createVtuPurchaseService({
           provider: order.provider,
           txHash: settlement.txHash,
           ccdExplorerUrl: settlement.ccdExplorerUrl,
+          sponsorAccount: settlement.sponsorAccount || null,
+          settlementMode: settlement.settlementMode || null,
         });
       }
 

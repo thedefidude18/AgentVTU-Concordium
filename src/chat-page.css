@@ -906,6 +906,79 @@
   line-height: 1.45;
 }
 
+.agent-chat-signer-control {
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+  border-radius: 11px;
+  background: #e9edfb;
+  color: #303754;
+}
+
+.agent-chat-signer-control > div:first-child {
+  display: grid;
+  gap: 3px;
+}
+
+.agent-chat-signer-control strong {
+  font-size: 11px;
+}
+
+.agent-chat-signer-control small,
+.agent-chat-signer-note {
+  color: #66708a;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.agent-chat-signer-file {
+  position: relative;
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: #d5defb;
+  color: #3447a1;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.agent-chat-signer-file input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.agent-chat-signer-clear {
+  width: fit-content;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: #d5defb;
+  color: #3447a1;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.agent-chat-signer-error {
+  margin: 0;
+  color: #a02c36;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.agent-chat-signer-note {
+  margin: 0;
+}
+
 .agent-chat-action-success {
   display: flex;
   align-items: center;

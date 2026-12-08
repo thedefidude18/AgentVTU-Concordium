@@ -1,10 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { AccountAddress, AccountTransactionType, CcdAmount, ConcordiumGRPCWebClient, Transaction } from "@concordium/web-sdk";
+import { AccountAddress, ConcordiumGRPCWebClient } from "@concordium/web-sdk";
 import concordiumBadge from "../concordiumbadge.svg";
 import AgentsLeaderboard from "./AgentsLeaderboard.jsx";
 import ConcordiumAgentBadge from "./ConcordiumAgentBadge.jsx";
 import ConcordiumIdentityOnboarding from "./ConcordiumIdentityOnboarding.jsx";
 import { detectConcordiumWallet } from "./concordium-wallet.js";
+import {
+  clearImportedSigner,
+  createConcordiumX402PaymentPayload,
+  encodeX402PaymentPayload,
+  getImportedSignerAddress,
+  importConcordiumSignerFile,
+} from "./x402-concordium-client.js";
 import { CNGN_LOGO, MOBILE_NETWORK_BRANDS } from "./service-brands.js";
 import McpAuthorize from "./McpAuthorize.jsx";
 
@@ -349,6 +356,8 @@ function RechargeConsole({
   const [statusStep, setStatusStep] = useState("");
   const [receipt, setReceipt] = useState(null);
   const [feeSponsor, setFeeSponsor] = useState("");
+  const [agentSignerAddress, setAgentSignerAddress] = useState(getImportedSignerAddress);
+  const [agentSignerError, setAgentSignerError] = useState("");
   const [error, setError] = useState("");
   const [errorDetails, setErrorDetails] = useState(null);
   const [variationList, setVariationList] = useState([]);
@@ -369,6 +378,28 @@ function RechargeConsole({
       return "";
     }
   });
+
+  useEffect(() => {
+    const importedAddress = getImportedSignerAddress();
+    if (importedAddress && importedAddress !== wallet.account) {
+      clearImportedSigner();
+      setAgentSignerAddress("");
+      setAgentSignerError("The connected account changed. Import its account export again to sign payments.");
+    }
+  }, [wallet.account]);
+
+  const handleAgentSignerImport = async (event) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    setAgentSignerError("");
+    try {
+      const address = await importConcordiumSignerFile(file, wallet.account);
+      setAgentSignerAddress(address);
+    } catch (importError) {
+      setAgentSignerError(importError instanceof Error ? importError.message : "Could not import the Concordium account signer.");
+    }
+  };
 
   useEffect(() => {
     if (!userId && !wallet.account) return;
@@ -551,67 +582,28 @@ function RechargeConsole({
       }
 
       const accept = challengePayload.x402?.accepts?.[0];
-      if (!accept?.payTo || !accept?.maxAmountRequired) {
+      if (challengePayload.x402?.x402Version !== 2 || !accept?.payTo || !/^\d+$/.test(String(accept.amount || ""))) {
         throw new Error("Invalid x402 Payment-Required payload.");
       }
       if (accept.payTo === wallet.account) {
         throw new Error("The checkout treasury is your own wallet, so this quote cannot be paid. Configure a separate AgentVTU treasury and request a new quote.");
       }
-
-      setStatusStep(`Approve ${estimatedCcd} testnet CCD transfer in Concordium Wallet…`);
-      const walletProvider = providerRef?.current || await detectConcordiumWallet();
-      let txHash = "";
-
-      if (accept.extra?.sponsored) {
-        if (typeof accept.extra?.feePayer !== "string") {
-          throw new Error("This checkout advertises sponsored fees but does not identify a sponsor. No transaction was sent.");
-        }
-        if (typeof walletProvider.sponsorTransaction !== "function") {
-          throw new Error("This Concordium Wallet does not support sponsored transactions. No transaction was sent; use a compatible wallet.");
-        }
-        const unsignedTx = Transaction.transfer({
-          amount: CcdAmount.fromMicroCcd(BigInt(accept.maxAmountRequired)),
-          toAddress: AccountAddress.fromBase58(accept.payTo),
-        });
-        const sponsorRes = await fetch("/api/sponsor", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            userId,
-            agentId: selectedAgentId,
-            sender: wallet.account,
-            transaction: Transaction.toJSON(unsignedTx),
-          }),
-        });
-        const sponsorPayload = await sponsorRes.json().catch(() => ({}));
-        if (!sponsorRes.ok) {
-          throw new Error(sponsorPayload.error || "The sponsor could not co-sign this transaction. No payment was sent.");
-        }
-        if (sponsorPayload.sponsorAccount !== accept.extra.feePayer) {
-          throw new Error("The sponsor account did not match the quote. No payment was sent.");
-        }
-        if (!sponsorPayload.sponsoredTransaction) {
-          throw new Error("The sponsor returned no signed transaction. No payment was sent.");
-        }
-        setStatusStep("Sponsor co-signed the network fee. Review and approve the CCD payment in Concordium Wallet…");
-        txHash = await walletProvider.sponsorTransaction(wallet.account, sponsorPayload.sponsoredTransaction);
-        setFeeSponsor(accept.extra.feePayer);
-      } else {
-        txHash = await walletProvider.sendTransaction(
-          wallet.account,
-          AccountTransactionType.Transfer,
-          {
-            amount: CcdAmount.fromMicroCcd(BigInt(accept.maxAmountRequired)),
-            toAddress: AccountAddress.fromBase58(accept.payTo),
-          },
-        );
+      if (typeof accept.extra?.feePayer !== "string" || !accept.extra.feePayer) {
+        throw new Error("The x402 quote is missing its Concordium sponsor account.");
+      }
+      if (agentSignerAddress !== wallet.account) {
+        throw new Error("Import the Concordium account export that matches your connected wallet before approving this payment.");
       }
 
-      setStatusStep("Confirming on Concordium testnet & fulfilling via VTpass…");
-      const paymentSignature = window.btoa(JSON.stringify({
-        orderId: challengePayload.orderId,
-        txHash,
-      }));
+      setStatusStep(`Signing ${estimatedCcd} CCD locally for the x402 payment…`);
+      const paymentPayload = await createConcordiumX402PaymentPayload({
+        requirement: accept,
+        resource: challengePayload.x402.resource,
+        expectedSender: wallet.account,
+      });
+      setFeeSponsor(accept.extra.feePayer);
+      setStatusStep("The x402 facilitator is sponsoring and settling the payment, then VTpass will process the service…");
+      const paymentSignature = encodeX402PaymentPayload(paymentPayload);
 
       const finalRes = await fetch("/api/vtu-purchase", {
         method: "POST",
@@ -805,6 +797,8 @@ function RechargeConsole({
             <div className="product-wallet-alert" role="alert">
               <div>{error}</div>
               {errorDetails?.vtpassRequestId && <div>VTpass request ID: <code>{errorDetails.vtpassRequestId}</code></div>}
+              {errorDetails?.sponsorAccount && <div>Sponsored by <code>{errorDetails.sponsorAccount.slice(0, 9)}…{errorDetails.sponsorAccount.slice(-6)}</code></div>}
+              {errorDetails?.settlementMode && <div>Settlement: {errorDetails.settlementMode}</div>}
               {errorDetails?.ccdExplorerUrl && <a href={errorDetails.ccdExplorerUrl} target="_blank" rel="noreferrer">View settled CCD payment →</a>}
             </div>
           )}
@@ -818,13 +812,33 @@ function RechargeConsole({
                 {receipt.fulfillment?.voucherCode && (
                   <span>Voucher Code: <code>{receipt.fulfillment.voucherCode}</code></span>
                 )}
-                {feeSponsor && (
-                  <span title={feeSponsor}>Sponsored by <code>{feeSponsor.slice(0, 8)}…{feeSponsor.slice(-6)}</code></span>
+                {(receipt.settlement?.sponsorAccount || feeSponsor) && (
+                  <span title={receipt.settlement?.sponsorAccount || feeSponsor}>Sponsored by <code>{(receipt.settlement?.sponsorAccount || feeSponsor).slice(0, 8)}…{(receipt.settlement?.sponsorAccount || feeSponsor).slice(-6)}</code></span>
                 )}
+                {receipt.settlement?.settlementMode && <span>Settlement: <code>{receipt.settlement.settlementMode}</code></span>}
                 <a href={receipt.settlement?.ccdExplorerUrl} target="_blank" rel="noreferrer">
                   View transaction on CCDExplorer →
                 </a>
               </div>
+            </div>
+          )}
+
+          {wallet.account && !receipt && charge > 0 && (
+            <div className="product-payment-signer">
+              <div>
+                <strong>Concordium payment signer</strong>
+                <small>{agentSignerAddress === wallet.account ? `Ready · ${agentSignerAddress.slice(0, 9)}…${agentSignerAddress.slice(-6)}` : "Import the account export that matches your connected wallet."}</small>
+              </div>
+              {agentSignerAddress === wallet.account ? (
+                <button type="button" className="product-payment-signer-clear" onClick={() => { clearImportedSigner(); setAgentSignerAddress(""); setAgentSignerError(""); }} disabled={busy}>Clear signer</button>
+              ) : (
+                <label className="product-payment-signer-file">
+                  <span>Import account JSON</span>
+                  <input type="file" accept="application/json,.json" onChange={handleAgentSignerImport} disabled={busy} />
+                </label>
+              )}
+              {agentSignerError && <p role="alert">{agentSignerError}</p>}
+              <small className="product-payment-signer-note">The key stays in this tab's memory. The x402 facilitator submits the signed transaction and pays its network fee.</small>
             </div>
           )}
 
@@ -838,18 +852,18 @@ function RechargeConsole({
               className="product-checkout-button"
               type="button"
               onClick={payWithX402}
-              disabled={busy || charge <= 0 || !selectedAgentId || !activeAgents.some((agent) => agent.id === selectedAgentId) || catalogBusy || (requiresCustomerVerification && !verifiedForCurrentRecipient) || (serviceId === "internet" && provider === "Smile" && !accountId)}
+              disabled={busy || charge <= 0 || agentSignerAddress !== wallet.account || !selectedAgentId || !activeAgents.some((agent) => agent.id === selectedAgentId) || catalogBusy || (requiresCustomerVerification && !verifiedForCurrentRecipient) || (serviceId === "internet" && provider === "Smile" && !accountId)}
             >
               {busy ? "Processing x402 payment…" : charge > 0 ? (
                 <span className="product-checkout-currencies">
-                  <span><img src={concordiumBadge} alt="Concordium Testnet" />Pay {estimatedCcd} CCD</span>
+                  <span><img src={concordiumBadge} alt="Concordium Testnet" />Sign & pay {estimatedCcd} CCD</span>
                   <small><img src={CNGN_LOGO} alt="" />₦{formatNaira(charge)} NGN quote</small>
                 </span>
               ) : "Enter an amount"}
               <Icon name="arrow" size={16} />
             </button>
           )}
-          <p className="product-checkout-footnote">Protected by Concordium ID + Agent Registry middleware · Testnet CCD settled before VTpass fulfillment.</p>
+          <p className="product-checkout-footnote">Your account signs the CCD payment. The x402 facilitator pays network fees and waits for Testnet finality before VTpass fulfillment.</p>
         </section>
 
         <aside className="product-recharge-aside">

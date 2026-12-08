@@ -264,7 +264,7 @@ export function createAgentVtuMcpServer({
 
   register(server, "prepare_service_checkout", {
     title: "Prepare a VTU checkout quote",
-    description: "Create a real unpaid VTpass Sandbox checkout quote for airtime, data, electricity, cable TV, or internet. agentId is the active sending agent; the recipient phone/account is normally a customer. Omit recipientAgentId for ordinary purchases, even when selecting a specific sending agent. Set it only when the user explicitly requests service for a different registered agent and confirms that agent and the exact phone/account number to be served. For data, cable, and internet, use the exact current get_service_catalog variationCode, variationName, and amountNgn; refresh the catalog for an earlier-turn selection and never parse the charge from the plan name. Uses live VTpass verification/catalog and creates a pending order plus x402 CCD quote; it does not send a payment or call VTpass fulfillment. The user must review the quote and approve a CCD transfer in Concordium Wallet.",
+    description: "Create a real unpaid VTpass Sandbox checkout quote for airtime, data, electricity, cable TV, or internet. agentId is the active sending agent; the recipient phone/account is normally a customer. Omit recipientAgentId for ordinary purchases, even when selecting a specific sending agent. Set it only when the user explicitly requests service for a different registered agent and confirms that agent and the exact phone/account number to be served. For data, cable, and internet, use the exact current get_service_catalog variationCode, variationName, and amountNgn; refresh the catalog for an earlier-turn selection and never parse the charge from the plan name. Uses live VTpass verification/catalog and creates a pending order plus x402 v2 CCD payment requirements; it does not send payment or call VTpass fulfillment. The client must show the exact quote and obtain user approval, then use the Concordium exact client signer to create a partially signed sponsored V1 transaction for the x402 PAYMENT-SIGNATURE payload.",
     inputSchema: {
       serviceId: SERVICE_ID,
       provider: z.string().trim().min(1).max(40),
@@ -319,34 +319,47 @@ export function createAgentVtuMcpServer({
         amountMicroCcd: quote.body.amountMicroCcd,
         amountCcd: quote.body.amountMicroCcd / 1_000_000,
         payTo: quote.body.x402.accepts?.[0]?.payTo,
-        expiresAt: quote.body.x402.accepts?.[0]?.expiresAt,
+        feePayer: quote.body.x402.accepts?.[0]?.extra?.feePayer,
+        maxTimeoutSeconds: quote.body.x402.accepts?.[0]?.maxTimeoutSeconds,
         x402: quote.body.x402,
       },
-      nextStep: "Show the exact quote and obtain the user's approval. The user must sign and submit the CCD transfer in Concordium Wallet, then call complete_service_checkout with the returned orderId and confirmed transaction hash.",
+      nextStep: "Show the exact CCD and NGN quote and obtain the user's approval. The x402 v2 client must create a signed transaction payload locally with the user's authorized Concordium signer; pass that full PaymentPayload with this orderId to complete_service_checkout. Never ask for or send the user's private key to this MCP server.",
     });
   });
 
   register(server, "complete_service_checkout", {
     title: "Confirm payment and fulfill checkout",
-    description: "Verify an already-submitted CCD transaction on Concordium Testnet against this owner's pending order. If exact sender, recipient, amount, order, and on-chain transfer checks pass, request VTpass Sandbox fulfillment. This tool never signs or sends a payment.",
-    inputSchema: { orderId: z.string().trim().min(5).max(80), transactionHash: z.string().trim().regex(/^[0-9a-f]{64}$/i) },
+    description: "Verify and settle an x402 v2 Concordium Testnet exact payment for this owner's pending order. Provide the complete signed x402 PaymentPayload produced by a client-side Concordium signer. The server verifies the sender and quote, adds the facilitator's sponsor signature, submits the transaction, waits for finality, and only then requests VTpass Sandbox fulfillment. This tool never receives a private key.",
+    inputSchema: {
+      orderId: z.string().trim().min(5).max(80),
+      paymentPayload: z.object({
+        x402Version: z.literal(2),
+        resource: z.record(z.string(), z.unknown()).optional(),
+        accepted: z.record(z.string(), z.unknown()),
+        payload: z.record(z.string(), z.unknown()),
+      }).passthrough().describe("The complete x402 v2 PaymentPayload JSON, including accepted requirements and the sender-signed Concordium sponsored transaction."),
+    },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     _meta: CHECKOUT_SECURITY,
-  }, async ({ orderId, transactionHash }) => {
+  }, async ({ orderId, paymentPayload }) => {
     requireAuth(auth, "vtu:checkout");
     const user = await store.getUserByAccount(auth.accountAddress);
     if (!user) throw new HttpError(403, "OWNER_PROFILE_REQUIRED", "The AgentVTU owner profile could not be found.");
     const order = await store.getVtuOrder(orderId);
     if (!order || order.user_id !== user.id) throw new HttpError(404, "ORDER_NOT_FOUND", "That checkout does not belong to the connected AgentVTU account.");
     if (order.payment_status === "SETTLED") {
-      if (order.tx_hash !== transactionHash.toLowerCase()) throw new HttpError(409, "ORDER_ALREADY_SETTLED", "This order was already settled with a different transaction. No second fulfillment request was sent.");
       const previous = order.vtpass_response_json || {};
+      const x402Settlement = order.service_details_json?.x402Settlement || {};
       return ok({
         orderId: order.id,
         paymentStatus: order.payment_status,
         fulfillmentStatus: order.fulfillment_status,
         transactionHash: order.tx_hash,
         explorerUrl: `https://ccdexplorer.io/testnet/transaction/${order.tx_hash}`,
+        sponsorAccount: x402Settlement.sponsorAccount || null,
+        settlementMode: x402Settlement.settlementMode || null,
+        x402Version: x402Settlement.x402Version || 2,
+        paymentScheme: x402Settlement.paymentScheme || "exact",
         vtpassRequestId: order.vtpass_request_id || null,
         vtpassStatus: previous.status || null,
         alreadySettled: true,
@@ -356,7 +369,10 @@ export function createAgentVtuMcpServer({
           : "This order is already paid. No duplicate VTpass request was sent; check the VTpass API Transactions page using the request ID before taking further action.",
       });
     }
-    const signature = Buffer.from(JSON.stringify({ orderId, txHash: transactionHash }), "utf8").toString("base64");
+    if (!paymentPayload || paymentPayload.x402Version !== 2 || !paymentPayload.accepted || !paymentPayload.payload) {
+      throw new HttpError(400, "INVALID_X402_V2_PAYLOAD", "Provide the full x402 v2 PaymentPayload signed by the user's Concordium account.");
+    }
+    const signature = Buffer.from(JSON.stringify(paymentPayload), "utf8").toString("base64");
     const result = await purchaseService.processPurchase({
       userId: user.id,
       ownerAccount: auth.accountAddress,
@@ -374,6 +390,10 @@ export function createAgentVtuMcpServer({
       fulfillmentStatus: result.body.order.fulfillment_status,
       transactionHash: result.body.settlement.txHash,
       explorerUrl: result.body.settlement.ccdExplorerUrl,
+      sponsorAccount: result.body.settlement.sponsorAccount,
+      settlementMode: result.body.settlement.settlementMode,
+      x402Version: 2,
+      paymentScheme: "exact",
       vtpassRequestId: result.body.fulfillment.requestId || null,
       vtpassStatus: result.body.fulfillment.status,
       vtpassMode: result.body.fulfillment.mode,

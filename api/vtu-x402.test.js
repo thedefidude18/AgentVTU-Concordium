@@ -8,6 +8,24 @@ import { createVtuPurchaseService } from "./vtu-purchase.js";
 const OWNER_ACCOUNT = "4TB1nn7E2xQ5TiuyXYsFKdTpXjHhWsxhphjW5YR2Lzt77AARZS";
 const BADGE_TOKEN = "JyP9WyvuUqADHx4rPBHnd";
 const TX_HASH = "a".repeat(64);
+const TEST_SPONSOR = "4z7YhWqTQh5bWc8VgHEGz8sP7F8vFZcx9rS3hN2Q5jTx";
+
+function buildTestPaymentChallenge({ orderId, amountMicroCcd, resourceUrl, description }) {
+  const challenge = {
+    x402Version: 2,
+    resource: { url: resourceUrl, description, mimeType: "application/json" },
+    accepts: [{
+      scheme: "exact",
+      network: "ccd:4221332d34e1694168c2a0c0b3fd0f27",
+      amount: String(amountMicroCcd),
+      asset: "CCD",
+      payTo: "test-treasury",
+      maxTimeoutSeconds: 600,
+      extra: { feePayer: TEST_SPONSOR, orderId },
+    }],
+  };
+  return { challenge, headerValue: Buffer.from(JSON.stringify(challenge), "utf8").toString("base64") };
+}
 
 async function setupVerifiedActiveAgent() {
   const store = createInMemoryStore();
@@ -67,6 +85,7 @@ async function setupVerifiedActiveAgent() {
   const vtuService = createVtuPurchaseService({
     store,
     enforceAgentVerification,
+    createPaymentChallenge: buildTestPaymentChallenge,
     settlePayment: async ({ expectedOrderId, expectedAmountMicroCcd }) => ({
       settled: true,
       txHash: TX_HASH,
@@ -108,7 +127,13 @@ test("x402 purchase returns 402 PAYMENT-REQUIRED challenge then settles and fulf
   assert.equal(challengeRes.body.code, "PAYMENT_REQUIRED");
 
   const orderId = challengeRes.body.orderId;
-  const sigHeader = Buffer.from(JSON.stringify({ orderId, txHash: TX_HASH }), "utf8").toString("base64");
+  const paymentPayload = {
+    x402Version: 2,
+    resource: challengeRes.body.x402.resource,
+    accepted: challengeRes.body.x402.accepts[0],
+    payload: { signedTransaction: { version: 1, header: {}, payload: {}, signatures: {} } },
+  };
+  const sigHeader = Buffer.from(JSON.stringify(paymentPayload), "utf8").toString("base64");
 
   // Step 2: Retry with PAYMENT-SIGNATURE -> settles on Concordium & fulfills with VTpass
   const fulfilledRes = await vtuService.processPurchase({

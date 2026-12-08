@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import { AccountAddress, AccountTransactionType, CcdAmount, Transaction } from "@concordium/web-sdk";
+import { AccountAddress, AccountTransactionType, CcdAmount } from "@concordium/web-sdk";
 import concordiumBadge from "../concordiumbadge.svg";
 import { detectConcordiumWallet } from "./concordium-wallet.js";
+import {
+  clearImportedSigner,
+  createConcordiumX402PaymentPayload,
+  encodeX402PaymentPayload,
+  getImportedSignerAddress,
+  importConcordiumSignerFile,
+} from "./x402-concordium-client.js";
 import { REGISTRY_UPDATE } from "./registry-update.js";
 import { CNGN_LOGO, mobileNetworkLabel, MOBILE_NETWORK_BRANDS } from "./service-brands.js";
 import "./chat-page.css";
@@ -203,6 +210,9 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
   const [chatError, setChatError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState("");
+  const [agentSignerAddress, setAgentSignerAddress] = useState(getImportedSignerAddress);
+  const [agentSignerError, setAgentSignerError] = useState("");
+  const agentSignerInputRef = useRef(null);
   const transcriptRef = useRef(null);
   const historyRequestRef = useRef(0);
   const historyAccountRef = useRef("");
@@ -330,6 +340,15 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
   }, [accountAddress, authenticated, wallet.account]);
 
   useEffect(() => {
+    const importedAddress = getImportedSignerAddress();
+    if (importedAddress && importedAddress !== accountAddress) {
+      clearImportedSigner();
+      setAgentSignerAddress("");
+      setAgentSignerError("The connected account changed. Import its account export again to sign payments.");
+    }
+  }, [accountAddress]);
+
+  useEffect(() => {
     const transcript = transcriptRef.current;
     if (!transcript || messages.length === 0) return;
     transcript.scrollTo({ top: transcript.scrollHeight, behavior: "auto" });
@@ -340,6 +359,19 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
       ...current,
       [id]: { ...(current[id] || {}), ...next },
     }));
+  };
+
+  const handleAgentSignerImport = async (event) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    setAgentSignerError("");
+    try {
+      const address = await importConcordiumSignerFile(file, accountAddress);
+      setAgentSignerAddress(address);
+    } catch (error) {
+      setAgentSignerError(error instanceof Error ? error.message : "Could not import the Concordium account signer.");
+    }
   };
 
   const getAuthorizedChatWallet = async () => {
@@ -740,17 +772,18 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
         throw new Error(payload.error || "The live CCD quote could not be created.");
       }
       const accept = payload.x402?.accepts?.[0];
-      if (!payload.orderId || !accept?.payTo || !/^\d+$/.test(String(accept.maxAmountRequired || ""))) {
+      if (!payload.orderId || payload.x402?.x402Version !== 2 || !accept?.payTo || !/^\d+$/.test(String(accept.amount || ""))) {
         throw new Error("The checkout service returned an invalid payment quote.");
       }
       if (accept.payTo === sender) {
         throw new Error("The checkout treasury is your own wallet, so this quote cannot be paid. Configure a separate AgentVTU treasury and request a new quote.");
       }
-      if (accept.extra?.sponsored === true && typeof accept.extra?.feePayer !== "string") {
-        throw new Error("The checkout advertises sponsored fees but has no sponsor account. No quote was saved.");
+      if (typeof accept.extra?.feePayer !== "string" || !accept.extra.feePayer) {
+        throw new Error("The checkout is missing its Concordium sponsor account. No quote was saved.");
       }
       AccountAddress.fromBase58(accept.payTo);
-      const microCcd = BigInt(accept.maxAmountRequired);
+      AccountAddress.fromBase58(accept.extra.feePayer);
+      const microCcd = BigInt(accept.amount);
       if (microCcd <= 0n) throw new Error("The checkout service returned an invalid CCD amount.");
       updateDraftState(actionDraft.id, {
         busy: false,
@@ -759,10 +792,12 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
         quote: {
           body,
           orderId: payload.orderId,
+          requirement: accept,
+          resource: payload.x402.resource,
           payTo: accept.payTo,
           amountMicroCcd: String(microCcd),
-          sponsored: accept.extra?.sponsored === true,
-          feePayer: typeof accept.extra?.feePayer === "string" ? accept.extra.feePayer : "",
+          sponsored: true,
+          feePayer: accept.extra.feePayer,
         },
       });
     } catch (error) {
@@ -793,10 +828,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
     });
     let errorDetails = null;
     try {
-      const paymentSignature = window.btoa(JSON.stringify({
-        orderId: payment.orderId,
-        txHash: payment.txHash,
-      }));
+      const paymentSignature = encodeX402PaymentPayload(payment.paymentPayload);
       const response = await fetch("/api/vtu-purchase", {
         method: "POST",
         headers: {
@@ -915,54 +947,31 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
   const approveX402Purchase = async (actionDraft) => {
     const current = draftState[actionDraft.id] || {};
     if (!current.quote || current.busy || current.payment || current.receipt) return;
-    updateDraftState(actionDraft.id, { busy: true, error: "", step: "Open Concordium Wallet to review…" });
+    updateDraftState(actionDraft.id, { busy: true, error: "", step: "Signing the x402 payment in this tab…" });
     try {
-      const { provider, sender } = await getAuthorizedChatWallet();
-      const amount = CcdAmount.fromMicroCcd(BigInt(current.quote.amountMicroCcd));
-      const toAddress = AccountAddress.fromBase58(current.quote.payTo);
-      let txHash = "";
-      if (current.quote.sponsored) {
-        if (!current.quote.feePayer) throw new Error("This quote advertises sponsorship but does not identify a sponsor account. No transaction was sent.");
-        if (typeof provider.sponsorTransaction !== "function") throw new Error("This Concordium Wallet does not support sponsored transactions. No transaction was sent; use a wallet that supports sponsor approval.");
-        const userId = getStoredUserId();
-        if (!userId) throw new Error("The AgentVTU session expired. Sign in again before requesting sponsor approval.");
-        const unsignedTransaction = Transaction.transfer({ amount, toAddress });
-        const sponsorResponse = await fetch("/api/sponsor", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            userId,
-            agentId: actionDraft.agentId,
-            sender,
-            transaction: Transaction.toJSON(unsignedTransaction),
-          }),
-        });
-        const sponsorPayload = await sponsorResponse.json().catch(() => ({}));
-        if (!sponsorResponse.ok) throw new Error(sponsorPayload.error || "The sponsor could not co-sign this transaction. No transaction was sent.");
-        if (sponsorPayload.sponsorAccount !== current.quote.feePayer) throw new Error("The sponsor account did not match the quote. No transaction was sent.");
-        if (!sponsorPayload.sponsoredTransaction) throw new Error("The sponsor returned no signed transaction. No transaction was sent.");
-        updateDraftState(actionDraft.id, { step: "Sponsor co-signed the network fee. Review and approve the CCD transfer in Wallet…" });
-        txHash = await provider.sponsorTransaction(sender, sponsorPayload.sponsoredTransaction);
-      } else {
-        txHash = await provider.sendTransaction(sender, AccountTransactionType.Transfer, { amount, toAddress });
+      const { sender } = await getAuthorizedChatWallet();
+      if (agentSignerAddress !== sender) {
+        throw new Error("Import the Concordium account export that matches your connected wallet before approving this payment.");
       }
-      if (typeof txHash !== "string" || !txHash) {
-        throw new Error("The wallet did not return a transaction reference. Check the wallet before trying again.");
-      }
+      const paymentPayload = await createConcordiumX402PaymentPayload({
+        requirement: current.quote.requirement,
+        resource: current.quote.resource,
+        expectedSender: sender,
+      });
       const payment = {
         body: current.quote.body,
         orderId: current.quote.orderId,
-        txHash,
+        paymentPayload,
         payTo: current.quote.payTo,
-        sponsored: current.quote.sponsored,
+        sponsored: true,
         sponsorAccount: current.quote.feePayer,
       };
-      updateDraftState(actionDraft.id, { payment, step: "Payment submitted. Checking finality…" });
+      updateDraftState(actionDraft.id, { payment, step: "Signed. The Concordium facilitator is adding its sponsor signature and submitting the payment…" });
       await settleX402Purchase(actionDraft, payment);
     } catch (error) {
       updateDraftState(actionDraft.id, {
         busy: false,
-        error: error instanceof Error ? error.message : "The wallet did not complete this payment.",
+        error: error instanceof Error ? error.message : "The x402 payment could not be signed.",
         step: "",
       });
     }
@@ -1391,6 +1400,8 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                 {state.errorDetails?.vtpassCode === "016" && state.errorDetails?.fulfillmentMode === "vtpass-sandbox" && state.errorDetails?.serviceId === "airtime" && state.errorDetails?.provider === "MTN" && (
                                   <span>For MTN Sandbox success testing, use its documented test number <code>08011111111</code>. This only simulates a sandbox success; it does not top up a real phone.</span>
                                 )}
+                                {state.errorDetails?.sponsorAccount && <span>Sponsored by <code>{shortAddress(state.errorDetails.sponsorAccount)}</code></span>}
+                                {state.errorDetails?.settlementMode && <span>Settlement: {state.errorDetails.settlementMode}</span>}
                                 {state.errorDetails?.ccdExplorerUrl && <a href={state.errorDetails.ccdExplorerUrl} target="_blank" rel="noreferrer">View settled CCD payment</a>}
                               </div>
                             )}
@@ -1401,7 +1412,8 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                 {state.receipt.fulfillment?.requestId && <small>VTpass request: <code>{state.receipt.fulfillment.requestId}</code></small>}
                                 {state.receipt.fulfillment?.transactionId && <small>VTpass transaction: <code>{state.receipt.fulfillment.transactionId}</code></small>}
                                 {state.receipt.fulfillment?.purchasedCode && <small>VTpass delivery detail: <code>{state.receipt.fulfillment.purchasedCode}</code></small>}
-                                {state.payment && <small>{state.payment.sponsored ? `Sponsored by ${shortAddress(state.payment.sponsorAccount)}` : "Network fee paid by the sender"}</small>}
+                                {state.payment && <small>{state.payment.sponsored ? `Sponsored by ${shortAddress(state.receipt.settlement?.sponsorAccount || state.payment.sponsorAccount)}` : "Network fee paid by the sender"}</small>}
+                                {state.receipt.settlement?.settlementMode && <small>{state.receipt.settlement.settlementMode}</small>}
                                 {state.receipt.settlement?.ccdExplorerUrl && (
                                   <a href={state.receipt.settlement.ccdExplorerUrl} target="_blank" rel="noreferrer">View settlement</a>
                                 )}
@@ -1418,11 +1430,29 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                               </button>
                             ) : state.quote ? (
                               <>
-                                <button type="button" className="agent-chat-primary-action" onClick={() => approveX402Purchase(actionDraft)} disabled={state.busy || widgetRefreshBusy || busy || historyBusy}>
-                                  {state.busy ? "Opening Concordium Wallet…" : "Review & approve in Wallet"}
+                                <div className="agent-chat-signer-control">
+                                  <div>
+                                    <strong>Concordium payment signer</strong>
+                                    <small>{agentSignerAddress === accountAddress ? `Ready · ${shortAddress(agentSignerAddress)}` : "Import the account export that matches your connected wallet."}</small>
+                                  </div>
+                                  {agentSignerAddress === accountAddress ? (
+                                    <button type="button" className="agent-chat-signer-clear" onClick={() => { clearImportedSigner(); setAgentSignerAddress(""); setAgentSignerError(""); }} disabled={state.busy}>
+                                      Clear signer
+                                    </button>
+                                  ) : (
+                                    <label className="agent-chat-signer-file">
+                                      <span>Import account JSON</span>
+                                      <input ref={agentSignerInputRef} type="file" accept="application/json,.json" onChange={handleAgentSignerImport} disabled={!authenticated || state.busy} />
+                                    </label>
+                                  )}
+                                  {agentSignerError && <p className="agent-chat-signer-error" role="alert">{agentSignerError}</p>}
+                                  <p className="agent-chat-signer-note">The key stays in this tab's memory. The x402 facilitator submits the signed transaction and pays its network fee.</p>
+                                </div>
+                                <button type="button" className="agent-chat-primary-action" onClick={() => approveX402Purchase(actionDraft)} disabled={state.busy || widgetRefreshBusy || busy || historyBusy || agentSignerAddress !== accountAddress}>
+                                  {state.busy ? "Signing and settling…" : "Sign & pay"}
                                   {!state.busy && <ChatIcon name="arrow" size={15} />}
                                 </button>
-                                <p className="agent-chat-action-footnote">{state.quote.sponsored ? "The sponsor covers the network fee; Wallet still asks you to approve the CCD service payment." : "Wallet shows the exact payment and network fee before you approve."}</p>
+                                <p className="agent-chat-action-footnote">Your imported account signs the exact CCD service payment. The facilitator sponsors network fees.</p>
                               </>
                             ) : (
                               <div className="agent-chat-action-buttons">
@@ -1560,7 +1590,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
           </div>
           <div className="agent-chat-context-note">
             <ChatIcon name="shield" size={15} />
-            <p>Payments need your wallet approval.</p>
+            <p>Payments need your account signature. The facilitator sponsors network fees.</p>
           </div>
           {activeAgent && (
             <div className="agent-chat-context-section">
