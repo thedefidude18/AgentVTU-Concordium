@@ -1,4 +1,4 @@
-import { AccountAddress, Transaction } from "@concordium/web-sdk";
+import { Transaction } from "@concordium/web-sdk";
 
 const TESTNET_NETWORK = "ccd:4221332d34e1694168c2a0c0b3fd0f27";
 
@@ -10,7 +10,7 @@ export async function submitSponsoredX402Transaction({ provider, sender, signabl
     throw new Error("The sponsored Concordium payment could not be prepared. Request a fresh quote.");
   }
   const parsed = Transaction.signableFromJSON(signableTransaction);
-  return provider.sendSponsoredTransaction(AccountAddress.fromBase58(sender), parsed);
+  return provider.sendSponsoredTransaction(sender, parsed);
 }
 
 export function createConcordiumX402PaymentPayload({ requirement, resource, transactionHash }) {
