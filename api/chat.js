@@ -104,8 +104,17 @@ export async function runAgentChat({
   const history = sanitizeMessages(messages);
   const models = await getModels();
   const model = chooseOpenRouterModel(models);
+  const sessionUser = await store.getUserByAccount(accountAddress);
+  const sessionAgents = sessionUser ? await store.listAgentsByUser(sessionUser.id) : [];
+  const contextSummary = [
+    `Connected Concordium account: ${accountAddress}`,
+    `Concordium ID status: ${sessionUser?.concordium_identity_status || "UNVERIFIED"}`,
+    `Selected agentId: ${selectedAgentId || "none"}`,
+    `User agents (${sessionAgents.length}): ${sessionAgents.map((a) => `${a.name} [${a.id}] (${a.verification_status})`).join("; ") || "none"}`,
+  ].join("\n");
+
   const conversation = [
-    { role: "system", content: CHAT_SYSTEM_PROMPT },
+    { role: "system", content: `${CHAT_SYSTEM_PROMPT}\n\nCurrent authenticated user context:\n${contextSummary}` },
     ...history,
   ];
   const drafts = [];

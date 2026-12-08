@@ -2,6 +2,9 @@ import { defineConfig, loadEnv } from "vite";
 import agentCardHandler from "./api/agent-card.js";
 import agentExecuteHandler from "./api/agent-execute.js";
 import agentsHandler from "./api/agents.js";
+import chatAuthHandler from "./api/chat-auth.js";
+import chatHandler from "./api/chat.js";
+import chatModelsHandler from "./api/chat-models.js";
 import concordiumBadgeHandler from "./api/concordium-badge.js";
 import identityHandler from "./api/identity.js";
 import sponsorHandler from "./api/sponsor.js";
@@ -39,6 +42,15 @@ export default defineConfig(({ mode }) => {
         });
         server.middlewares.use("/api/sponsor", (req, res, next) => {
           sponsorHandler(req, res).catch(next);
+        });
+        server.middlewares.use("/api/chat-models", (req, res, next) => {
+          chatModelsHandler(req, res).catch(next);
+        });
+        server.middlewares.use("/api/chat-auth", (req, res, next) => {
+          chatAuthHandler(req, res).catch(next);
+        });
+        server.middlewares.use("/api/chat", (req, res, next) => {
+          chatHandler(req, res).catch(next);
         });
       },
     }],
