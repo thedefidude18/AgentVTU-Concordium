@@ -706,6 +706,23 @@
   line-height: 1.5;
 }
 
+.agent-chat-action-error p {
+  margin: 0;
+}
+
+.agent-chat-action-error span,
+.agent-chat-action-error a {
+  display: block;
+  margin-top: 6px;
+  color: inherit;
+  font-size: 11px;
+}
+
+.agent-chat-action-error code,
+.agent-chat-action-success code {
+  overflow-wrap: anywhere;
+}
+
 .agent-chat-action-card {
   display: grid;
   gap: 12px;
@@ -876,6 +893,12 @@
   color: #276747;
   font-size: 12px;
   font-weight: 650;
+}
+
+.agent-chat-action-success small {
+  color: #59617a;
+  font-size: 10px;
+  font-weight: 500;
 }
 
 .agent-chat-action-success a {

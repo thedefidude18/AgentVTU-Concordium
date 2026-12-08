@@ -1,8 +1,9 @@
 export class HttpError extends Error {
-  constructor(status, code, message) {
+  constructor(status, code, message, details = null) {
     super(message);
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -25,7 +26,11 @@ export function queryValue(req, key) {
 
 export function sendHttpError(res, error) {
   if (error instanceof HttpError) {
-    return json(res, error.status, { error: error.message, code: error.code });
+    return json(res, error.status, {
+      error: error.message,
+      code: error.code,
+      ...(error.details ? { details: error.details } : {}),
+    });
   }
   return json(res, 500, {
     error: "The request could not be completed.",

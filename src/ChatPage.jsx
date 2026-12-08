@@ -720,6 +720,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
       step: "Confirming payment and completing the service…",
       payment,
     });
+    let errorDetails = null;
     try {
       const paymentSignature = window.btoa(JSON.stringify({
         orderId: payment.orderId,
@@ -735,7 +736,10 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(payload.error || "Payment was submitted, but service fulfillment has not been confirmed yet.");
+        errorDetails = payload.details || null;
+        const failure = new Error(payload.error || "Payment was submitted, but service fulfillment has not been confirmed yet.");
+        failure.details = errorDetails;
+        throw failure;
       }
       updateDraftState(actionDraft.id, {
         busy: false,
@@ -743,11 +747,13 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
         step: "",
         payment,
         receipt: payload,
+        errorDetails: null,
       });
     } catch (error) {
       updateDraftState(actionDraft.id, {
         busy: false,
         error: error instanceof Error ? error.message : "Payment was submitted, but fulfillment could not be confirmed.",
+        errorDetails: error?.details || errorDetails,
         step: "",
         payment,
       });
@@ -1138,11 +1144,19 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                               {state.quote && <div><dt>Pay to</dt><dd title={state.quote.payTo}><code>{shortAddress(state.quote.payTo)}</code></dd></div>}
                             </dl>
                             {state.step && <p className="agent-chat-action-progress" role="status">{state.step}</p>}
-                            {state.error && <p className="agent-chat-action-error" role="alert">{state.error}</p>}
+                            {state.error && (
+                              <div className="agent-chat-action-error" role="alert">
+                                <p>{state.error}</p>
+                                {state.errorDetails?.vtpassRequestId && <span>VTpass request ID: <code>{state.errorDetails.vtpassRequestId}</code></span>}
+                                {state.errorDetails?.ccdExplorerUrl && <a href={state.errorDetails.ccdExplorerUrl} target="_blank" rel="noreferrer">View settled CCD payment</a>}
+                              </div>
+                            )}
                             {state.receipt ? (
                               <div className="agent-chat-action-success" role="status">
-                                <ChatIcon name="check" size={16} />
-                                <span>Service fulfilled</span>
+                                <ChatIcon name={state.receipt.order?.fulfillment_status === "FULFILLED" ? "check" : "clock"} size={16} />
+                                <span>{state.receipt.order?.fulfillment_status === "FULFILLED" ? "Service fulfilled" : "VTpass is still processing"}</span>
+                                {state.receipt.fulfillment?.requestId && <small>VTpass request: <code>{state.receipt.fulfillment.requestId}</code></small>}
+                                {state.receipt.fulfillment?.transactionId && <small>VTpass transaction: <code>{state.receipt.fulfillment.transactionId}</code></small>}
                                 {state.receipt.settlement?.ccdExplorerUrl && (
                                   <a href={state.receipt.settlement.ccdExplorerUrl} target="_blank" rel="noreferrer">View settlement</a>
                                 )}
@@ -1185,7 +1199,11 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                 </button>
                               </div>
                             )}
-                            <p className="agent-chat-action-footnote">No order is paid until you approve it in Concordium Wallet.</p>
+                            <p className="agent-chat-action-footnote">
+                              {state.receipt?.order?.payment_status === "SETTLED" || state.payment
+                                ? "Concordium payment submitted; check the fulfillment status above."
+                                : "Review and approve the CCD payment in Concordium Wallet."}
+                            </p>
                           </article>
                         );
                       })}

@@ -124,23 +124,52 @@ export function createVtuPurchaseService({
       });
 
       // 4. Fulfill via VTpass sandbox
-      const fulfillment = await fulfill({
-        serviceId: order.service_id,
-        provider: order.provider,
-        recipient: order.recipient,
-        amountNgn: order.amount_ngn,
-      });
+      let fulfillment;
+      try {
+        fulfillment = await fulfill({
+          serviceId: order.service_id,
+          provider: order.provider,
+          recipient: order.recipient,
+          amountNgn: order.amount_ngn,
+        });
+      } catch (error) {
+        // Concordium is already settled. Preserve the payment and record the
+        // unknown fulfillment state so it is never presented as a successful vend.
+        const failedBeforeSubmission = ["VTPASS_PRODUCTION_BLOCKED", "VTPASS_CREDENTIALS_MISSING"].includes(error?.code);
+        fulfillment = {
+          outcome: failedBeforeSubmission ? "FAILED" : "PENDING",
+          status: failedBeforeSubmission ? "VTpass request was not sent" : "fulfillment status unknown",
+          mode: "vtpass-sandbox",
+          error: {
+            code: error?.code || "VTPASS_REQUEST_UNCONFIRMED",
+            message: error instanceof Error ? error.message : "VTpass fulfillment could not be confirmed.",
+          },
+        };
+      }
+
+      const normalizedFulfillmentStatus = String(fulfillment.status || "").trim().toLowerCase();
+      let outcome = fulfillment.outcome;
+      if (!outcome) {
+        if (fulfillment.mode === "sandbox-voucher") outcome = "FULFILLED";
+        else if (fulfillment.code === "099") outcome = "PENDING";
+        else if (fulfillment.code && fulfillment.code !== "000") outcome = "FAILED";
+        else if (["delivered", "successful", "success", "completed", "transaction successful"].includes(normalizedFulfillmentStatus)) outcome = "FULFILLED";
+        else outcome = "PENDING";
+      }
+      fulfillment.outcome = outcome;
 
       const completedOrder = await store.updateVtuOrder(order.id, {
-        fulfillment_status: "FULFILLED",
-        vtpass_request_id: fulfillment.requestId,
+        fulfillment_status: outcome,
+        vtpass_request_id: fulfillment.requestId || null,
         vtpass_response_json: fulfillment,
       });
 
       await store.recordEvent({
         agentId: agent.id,
         userId: user.id,
-        eventType: "VTU_ORDER_FULFILLED",
+        eventType: outcome === "FULFILLED"
+          ? "VTU_ORDER_FULFILLED"
+          : outcome === "FAILED" ? "VTU_ORDER_FULFILLMENT_FAILED" : "VTU_ORDER_FULFILLMENT_PENDING",
         transactionHash: settlement.txHash,
         verificationResult: {
           orderId: order.id,
@@ -152,9 +181,24 @@ export function createVtuPurchaseService({
         },
       });
 
+      if (outcome === "FAILED") {
+        const requestRef = fulfillment.requestId ? ` VTpass request ID: ${fulfillment.requestId}.` : "";
+        const message = fulfillment.code === "028"
+          ? `Concordium payment settled, but VTpass rejected the service: this product is not whitelisted on your VTpass account (code 028). Enable the product under Whitelist Products in VTpass Sandbox, then retry fulfillment using this checkout.${requestRef}`
+          : `Concordium payment settled, but VTpass rejected the service${fulfillment.code ? ` (code ${fulfillment.code})` : ""}: ${fulfillment.responseDescription || fulfillment.status || "fulfillment failed"}.${requestRef}`;
+        throw new HttpError(502, "VTPASS_FULFILLMENT_REJECTED", message, {
+          orderId: order.id,
+          fulfillmentStatus: "FAILED",
+          vtpassRequestId: fulfillment.requestId || null,
+          vtpassTransactionId: fulfillment.transactionId || null,
+          txHash: settlement.txHash,
+          ccdExplorerUrl: settlement.ccdExplorerUrl,
+        });
+      }
+
       const paymentResponseHeader = buildPaymentResponseHeader(settlement);
       return {
-        status: 200,
+        status: outcome === "FULFILLED" ? 200 : 202,
         headers: {
           "PAYMENT-RESPONSE": paymentResponseHeader,
           "X-PAYMENT-RESPONSE": paymentResponseHeader,

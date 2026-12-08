@@ -354,6 +354,7 @@ function RechargeConsole({
   const [statusStep, setStatusStep] = useState("");
   const [receipt, setReceipt] = useState(null);
   const [error, setError] = useState("");
+  const [errorDetails, setErrorDetails] = useState(null);
 
   const [userId, setUserId] = useState(() => {
     try {
@@ -395,6 +396,7 @@ function RechargeConsole({
   const payWithX402 = async () => {
     setBusy(true);
     setError("");
+    setErrorDetails(null);
     setReceipt(null);
     setStatusStep("Checking agent verification & requesting x402 quote…");
     try {
@@ -489,13 +491,16 @@ function RechargeConsole({
       });
       const finalPayload = await finalRes.json().catch(() => ({}));
       if (!finalRes.ok) {
-        throw new Error(finalPayload.error || "x402 settlement or VTpass fulfillment failed.");
+        const failure = new Error(finalPayload.error || "x402 settlement or VTpass fulfillment failed.");
+        failure.details = finalPayload.details || null;
+        throw failure;
       }
 
       setReceipt(finalPayload);
       setStatusStep("");
     } catch (err) {
       setError(err?.message || "x402 payment failed.");
+      setErrorDetails(err?.details || null);
       setStatusStep("");
     } finally {
       setBusy(false);
@@ -609,12 +614,19 @@ function RechargeConsole({
           </div>
 
           {statusStep && <div className="product-panel" style={{ padding: "12px 14px" }} role="status">{statusStep}</div>}
-          {error && <div className="product-wallet-alert" role="alert">{error}</div>}
+          {error && (
+            <div className="product-wallet-alert" role="alert">
+              <div>{error}</div>
+              {errorDetails?.vtpassRequestId && <div>VTpass request ID: <code>{errorDetails.vtpassRequestId}</code></div>}
+              {errorDetails?.ccdExplorerUrl && <a href={errorDetails.ccdExplorerUrl} target="_blank" rel="noreferrer">View settled CCD payment →</a>}
+            </div>
+          )}
           {receipt && (
             <div className="product-panel" style={{ padding: "14px 16px", border: "1px solid #0f7b4b", background: "#f2fbf6" }} role="status">
-              <strong>Order Fulfilled ({receipt.fulfillment?.mode})</strong>
+              <strong>{receipt.order?.fulfillment_status === "FULFILLED" ? "Order fulfilled" : "VTpass is processing this order"} ({receipt.fulfillment?.mode})</strong>
               <div style={{ fontSize: "0.9rem", marginTop: "6px", display: "grid", gap: "4px" }}>
                 <span>VTpass Request ID: <code>{receipt.fulfillment?.requestId}</code></span>
+                {receipt.fulfillment?.transactionId && <span>VTpass Transaction ID: <code>{receipt.fulfillment.transactionId}</code></span>}
                 {receipt.fulfillment?.voucherCode && (
                   <span>Voucher Code: <code>{receipt.fulfillment.voucherCode}</code></span>
                 )}

@@ -76,6 +76,7 @@ export async function fulfillWithVtpass({
       requestId,
       mode: "sandbox-voucher",
       status: "delivered",
+      outcome: "FULFILLED",
       voucherCode,
       provider,
       recipient,
@@ -100,29 +101,66 @@ export async function fulfillWithVtpass({
     body.variation_code = serviceId === "electricity" ? "prepaid" : "default";
   }
 
-  const response = await fetchImpl(`${baseUrl}/pay`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "api-key": apiKey,
-      "secret-key": secretKey,
-    },
-    body: JSON.stringify(body),
-  });
+  let response;
+  try {
+    response = await fetchImpl(`${baseUrl}/pay`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "api-key": apiKey,
+        "secret-key": secretKey,
+      },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    // Keep the generated request ID so the user can query VTpass if the
+    // connection dropped after the request may have reached their API.
+    return {
+      requestId,
+      mode: "vtpass-sandbox",
+      vtpassServiceId,
+      outcome: "PENDING",
+      status: "VTpass response not received; outcome unknown",
+      code: null,
+      transactionId: null,
+      raw: null,
+    };
+  }
 
   const payload = await response.json().catch(() => ({}));
+  const code = payload.code == null ? null : String(payload.code).padStart(3, "0");
+  const transactionStatus = payload.content?.transactions?.status || null;
+  const status = transactionStatus || payload.response_description || (response.ok ? "submitted" : "request failed");
+  const normalizedStatus = String(status).trim().toLowerCase();
+  const successStatuses = new Set(["delivered", "successful", "success", "completed", "transaction successful"]);
+  const pendingStatuses = new Set(["pending", "processing", "initiated", "queued", "submitted", "in progress"]);
+  const hasFailureText = /fail|reject|not whitelist|invalid|error/i.test(String(status));
+  let outcome = "PENDING";
   if (!response.ok) {
-    throw new HttpError(502, "VTPASS_REQUEST_FAILED", payload?.response_description || "VTpass fulfillment failed.");
+    outcome = "FAILED";
+  } else if (code === "099") {
+    // VTpass uses 099 specifically for transactions still being processed.
+    outcome = "PENDING";
+  } else if ((code && code !== "000") || hasFailureText) {
+    outcome = "FAILED";
+  } else if (successStatuses.has(normalizedStatus)) {
+    outcome = "FULFILLED";
+  } else if (!pendingStatuses.has(normalizedStatus)) {
+    // An unfamiliar status must never be reported as a successful vend.
+    outcome = "PENDING";
   }
 
   return {
     requestId,
     mode: "vtpass-sandbox",
     vtpassServiceId,
-    code: payload.code || null,
-    status: payload.content?.transactions?.status || payload.response_description || "submitted",
+    code,
+    responseDescription: payload.response_description || null,
+    outcome,
+    status,
     transactionId: payload.content?.transactions?.transactionId || null,
     purchasedCode: payload.purchased_code || null,
+    httpStatus: response.status,
     raw: payload,
   };
 }
