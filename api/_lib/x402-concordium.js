@@ -146,7 +146,11 @@ export function buildPaymentRequiredChallenge({ orderId, amountMicroCcd, resourc
 }
 
 function toJsonSafe(value) {
-  if (typeof value === "bigint") return value.toString();
+  if (typeof value === "bigint") {
+    return value <= BigInt(Number.MAX_SAFE_INTEGER) && value >= BigInt(Number.MIN_SAFE_INTEGER)
+      ? Number(value)
+      : value.toString();
+  }
   if (Array.isArray(value)) return value.map(toJsonSafe);
   if (value !== null && typeof value === "object") {
     return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, toJsonSafe(child)]));

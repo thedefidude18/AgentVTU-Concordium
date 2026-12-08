@@ -902,12 +902,8 @@ function RechargeConsole({
 
           {wallet.account && !receipt && (charge > 0 || pendingWalletPayment) && (
             <div className="product-payment-signer">
-              <div>
-                <strong>Approve in Concordium Wallet</strong>
-                <small>Wallet shows the exact CCD amount and treasury before approval.</small>
-              </div>
-              <small className="product-payment-signer-note">Network fee sponsored by {feeSponsor ? `${feeSponsor.slice(0, 9)}…${feeSponsor.slice(-6)}` : "AgentVTU"}.</small>
-              {pendingWalletPayment && <small className="product-payment-signer-note">A wallet transaction was submitted. Confirm its status before starting another checkout.</small>}
+              <small className="product-payment-signer-note">Sponsored network fee · {feeSponsor ? `${feeSponsor.slice(0, 9)}…${feeSponsor.slice(-6)}` : "AgentVTU"}</small>
+              {pendingWalletPayment && <small className="product-payment-signer-note">Payment submitted. Check its status before retrying.</small>}
             </div>
           )}
 
@@ -932,7 +928,6 @@ function RechargeConsole({
               <Icon name="arrow" size={16} />
             </button>
           )}
-          <p className="product-checkout-footnote">Concordium Wallet signs and submits your CCD payment. The sponsor covers the network fee; VTpass runs after payment is confirmed.</p>
         </section>
 
         <aside className="product-recharge-aside">

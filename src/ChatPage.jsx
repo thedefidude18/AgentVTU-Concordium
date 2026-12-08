@@ -1436,20 +1436,10 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                 {!state.busy && <ChatIcon name="arrow" size={15} />}
                               </button>
                             ) : state.quote ? (
-                              <>
-                                <div className="agent-chat-signer-control">
-                                  <div>
-                                    <strong>Approve in Concordium Wallet</strong>
-                                    <small>Wallet will show the CCD amount, treasury, and sponsored fee before you approve.</small>
-                                  </div>
-                                  <span className="agent-chat-signer-note">Network fee sponsored by {shortAddress(state.quote.feePayer)}</span>
-                                </div>
-                                <button type="button" className="agent-chat-primary-action" onClick={() => approveX402Purchase(actionDraft)} disabled={state.busy || widgetRefreshBusy || busy || historyBusy}>
-                                  {state.busy ? "Waiting for Wallet…" : "Review & pay in Wallet"}
-                                  {!state.busy && <ChatIcon name="arrow" size={15} />}
-                                </button>
-                                <p className="agent-chat-action-footnote">Your wallet signs and submits this order-linked CCD payment. The sponsor covers the network fee.</p>
-                              </>
+                              <button type="button" className="agent-chat-primary-action" onClick={() => approveX402Purchase(actionDraft)} disabled={state.busy || widgetRefreshBusy || busy || historyBusy}>
+                                {state.busy ? "Waiting for Wallet…" : "Approve in Wallet"}
+                                {!state.busy && <ChatIcon name="arrow" size={15} />}
+                              </button>
                             ) : (
                               <div className="agent-chat-action-buttons">
                                 <button type="button" className="agent-chat-primary-action" onClick={() => prepareX402Quote(actionDraft)} disabled={state.busy || widgetRefreshBusy || busy || historyBusy || Boolean(actionDraft.recipientAgent && !state.recipientAgentConfirmed)}>
@@ -1473,13 +1463,9 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                 )}
                               </div>
                             )}
-                            <p className="agent-chat-action-footnote">
-                              {actionDraft.recipientAgent && !state.payment && !state.receipt
-                                ? "Your Concordium Wallet pays only after you review the exact CCD amount and approve it."
-                                : state.receipt?.order?.payment_status === "SETTLED" || state.payment
-                                ? "Concordium payment is settled. Status checks only query VTpass; they never submit another purchase."
-                                : "Review and approve the CCD payment in Concordium Wallet."}
-                            </p>
+                            {state.receipt?.order?.payment_status === "SETTLED" && (
+                              <p className="agent-chat-action-footnote">Payment settled. Status checks only query VTpass; they never submit another purchase.</p>
+                            )}
                           </article>
                         );
                       })}
