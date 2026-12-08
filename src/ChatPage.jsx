@@ -50,7 +50,6 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
   const [authError, setAuthError] = useState("");
   const [recommendedModel, setRecommendedModel] = useState(null);
   const [modelsError, setModelsError] = useState("");
-  const [openRouterConsent, setOpenRouterConsent] = useState(false);
   const [selectedAgentId, setSelectedAgentId] = useState("general");
   const [messages, setMessages] = useState([]);
   const [draft, setDraft] = useState("");
@@ -102,7 +101,6 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
         });
       setAuthInfo({ authenticated: false });
       setAuthError("The connected wallet changed. Sign in again to continue.");
-      setOpenRouterConsent(false);
     }
   }, [authInfo, authenticated, wallet.account]);
 
@@ -163,14 +161,13 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
       setAuthInfo({ authenticated: false });
       setMessages([]);
       setActionDrafts([]);
-      setOpenRouterConsent(false);
     }
   };
 
   const sendMessage = async (event) => {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || busy || !authenticated || !openRouterConsent || !recommendedModel) return;
+    if (!text || busy || !authenticated || !recommendedModel) return;
     setBusy(true);
     setChatError("");
     setToolErrors([]);
@@ -185,7 +182,6 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
         body: JSON.stringify({
           messages: nextMessages,
           selectedAgentId: selectedAgentId === "general" ? "" : selectedAgentId,
-          openRouterConsent,
         }),
       }));
       setMessages((current) => [
@@ -209,7 +205,6 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
     setActionDrafts([]);
     setToolErrors([]);
     setChatError("");
-    setOpenRouterConsent(false);
   };
 
   return (
@@ -239,9 +234,9 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
                 ))}
               </select>
             </label>
-            <div className="agent-chat-model" role="status" title={recommendedModel?.name || "OpenRouter selects the best free tool-capable model"}>
-              <span>Best free model</span>
-              {recommendedModel?.name && <small>{recommendedModel.name}</small>}
+            <div className="agent-chat-model" role="status" title={recommendedModel?.name || "Selected chat model"}>
+              <span>Model:</span>
+              <small>{recommendedModel?.name?.replace(/\s*\(free\)$/i, "") || "Loading…"}</small>
             </div>
             <div className="agent-chat-auth" role="status">
               <span className={authenticated ? "ready" : ""} />
@@ -345,21 +340,13 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
               maxLength={2000}
             />
             <div className="agent-chat-composer-footer">
-              <label className="agent-chat-consent">
-                <input
-                  type="checkbox"
-                  checked={openRouterConsent}
-                  onChange={(event) => setOpenRouterConsent(event.target.checked)}
-                />
-                <span>Allow OpenRouter to process this chat and choose its best free model.</span>
-              </label>
-              <button type="submit" disabled={!draft.trim() || !authenticated || !openRouterConsent || !recommendedModel || busy} aria-label="Send message">
+              <button type="submit" disabled={!draft.trim() || !authenticated || !recommendedModel || busy} aria-label="Send message">
                 <ChatIcon name={busy ? "spark" : "send"} size={16} />
               </button>
             </div>
           </form>
           <p className="agent-chat-disclaimer">
-            It selects from free models that support AgentVTU tools. Your messages and relevant tool results are processed by OpenRouter; checkout and wallet approval stay under your control.
+            Messages and relevant tool results are processed by OpenRouter.
           </p>
         </div>
       </div>

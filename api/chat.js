@@ -191,10 +191,6 @@ export default async function handler(req, res) {
     if (requestCount > RATE_LIMIT_COUNT) {
       throw new HttpError(429, "CHAT_RATE_LIMITED", "Chat is temporarily rate-limited. Try again in a few minutes.");
     }
-    if (body.openRouterConsent !== true) {
-      throw new HttpError(400, "OPENROUTER_CONSENT_REQUIRED", "Allow OpenRouter to process this chat and choose its free model.");
-    }
-
     const result = await runAgentChat({
       accountAddress: session.accountAddress,
       selectedAgentId: typeof body.selectedAgentId === "string" ? body.selectedAgentId : "",
