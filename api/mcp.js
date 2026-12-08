@@ -17,6 +17,7 @@ const TOOL_SCOPES = {
   list_my_agents: "vtu:read",
   get_wallet_balance: "vtu:read",
   get_recent_orders: "vtu:read",
+  requery_service_order: "vtu:checkout",
   get_agent_activity: "vtu:read",
   verify_service_recipient: "vtu:checkout",
   prepare_service_checkout: "vtu:checkout",

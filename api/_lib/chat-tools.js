@@ -309,6 +309,9 @@ export async function executeChatTool({
         amountNgn: Number(order.amount_ngn),
         paymentStatus: order.payment_status,
         fulfillmentStatus: order.fulfillment_status,
+        vtpassRequestId: order.vtpass_request_id || null,
+        transactionHash: order.tx_hash || null,
+        explorerUrl: order.tx_hash ? `https://testnet.ccdexplorer.io/transaction/${order.tx_hash}` : null,
         createdAt: order.created_at,
       })),
     };

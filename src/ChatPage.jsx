@@ -199,6 +199,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
   const [draftState, setDraftState] = useState({});
   const [widgetRefreshBusy, setWidgetRefreshBusy] = useState(false);
   const [widgetRefreshState, setWidgetRefreshState] = useState({});
+  const [orderStatusState, setOrderStatusState] = useState({});
   const [chatError, setChatError] = useState("");
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState("");
@@ -539,6 +540,44 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
     }
   };
 
+  const checkStoredOrderStatus = async (messageId, order) => {
+    const orderId = order.id;
+    const stateKey = `${messageId}:${orderId}`;
+    if (!authenticated || busy || historyBusy || widgetRefreshBusy || orderStatusState[stateKey]?.busy) return;
+    setOrderStatusState((current) => ({ ...current, [stateKey]: { busy: true, message: "" } }));
+    try {
+      const userId = getStoredUserId();
+      const { sender } = await getAuthorizedChatWallet();
+      const response = await fetch("/api/vtu-purchase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "requeryFulfillment", userId, ownerAccount: sender, orderId }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "VTpass status could not be checked.");
+      const outcome = result.order?.fulfillment_status;
+      setOrderStatusState((current) => ({
+        ...current,
+        [stateKey]: {
+          busy: false,
+          message: outcome === "FULFILLED"
+            ? "VTpass confirmed delivery."
+            : outcome === "FAILED"
+              ? result.fulfillment?.code === "016" && result.fulfillment?.mode === "vtpass-sandbox" && order.service === "airtime" && order.provider === "MTN"
+                ? "VTpass Sandbox simulated this MTN airtime as failed (016). Use 08011111111 for a simulated success. No new purchase was submitted."
+                : `VTpass confirms failure${result.fulfillment?.code ? ` (code ${result.fulfillment.code})` : ""}. No new purchase was submitted.`
+              : "VTpass has not confirmed delivery yet. No new purchase was submitted.",
+        },
+      }));
+      await refreshResponseWidget(messageId, "orders");
+    } catch (error) {
+      setOrderStatusState((current) => ({
+        ...current,
+        [stateKey]: { busy: false, message: error instanceof Error ? error.message : "VTpass status could not be checked." },
+      }));
+    }
+  };
+
   const signOut = async () => {
     if (widgetRefreshBusy) return;
     setAuthBusy(true);
@@ -797,6 +836,71 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
         busy: false,
         error: error instanceof Error ? error.message : "Payment was submitted, but fulfillment could not be confirmed.",
         errorDetails: error?.details || errorDetails,
+        step: "",
+        payment,
+      });
+    }
+  };
+
+  const checkVtpassStatus = async (actionDraft, payment) => {
+    updateDraftState(actionDraft.id, { busy: true, error: "", step: "Checking the existing VTpass request…" });
+    try {
+      const response = await fetch("/api/vtu-purchase", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "requeryFulfillment",
+          userId: payment.body?.userId,
+          ownerAccount: payment.body?.ownerAccount,
+          orderId: payment.orderId,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "VTpass status could not be checked.");
+      if (payload.order?.fulfillment_status === "FULFILLED") {
+        updateDraftState(actionDraft.id, {
+          busy: false,
+          error: "",
+          step: "",
+          payment,
+          receipt: payload,
+          errorDetails: null,
+        });
+        if (actionDraft.recipientAgent) {
+          await persistA2AActivity(
+            "Agent-to-agent " + actionDraft.serviceId + " order: " + actionDraft.agentName + " → " + actionDraft.recipientAgent.name + ".\n\n"
+            + "VTpass status requery confirmed delivery.\n"
+            + (payload.fulfillment?.requestId ? "VTpass request: " + payload.fulfillment.requestId + "\n" : "")
+            + (payload.settlement?.ccdExplorerUrl ? "[View Concordium settlement](" + payload.settlement.ccdExplorerUrl + ")" : ""),
+          );
+        }
+        return;
+      }
+      const fulfillment = payload.fulfillment || {};
+      const failed = fulfillment.outcome === "FAILED";
+      updateDraftState(actionDraft.id, {
+        busy: false,
+        error: failed
+          ? "VTpass still reports this request as failed. No new purchase was submitted."
+          : "VTpass has not confirmed delivery yet. No new purchase was submitted.",
+        step: "",
+        payment,
+        errorDetails: {
+          fulfillmentStatus: fulfillment.outcome || "PENDING",
+          vtpassCode: fulfillment.code || null,
+          fulfillmentMode: fulfillment.mode || null,
+          serviceId: actionDraft.serviceId,
+          provider: actionDraft.provider,
+          vtpassRequestId: fulfillment.requestId || payload.order?.vtpass_request_id || null,
+          vtpassTransactionId: fulfillment.transactionId || null,
+          txHash: payload.settlement?.txHash || payment.txHash,
+          ccdExplorerUrl: payload.settlement?.ccdExplorerUrl || null,
+        },
+      });
+    } catch (error) {
+      updateDraftState(actionDraft.id, {
+        busy: false,
+        error: error instanceof Error ? error.message : "VTpass status could not be checked. No new purchase was submitted.",
         step: "",
         payment,
       });
@@ -1090,22 +1194,41 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                 <p className="agent-chat-orders-empty">No AgentVTU service orders are recorded for this account yet.</p>
                               ) : (
                                 <div className="agent-chat-orders-list">
-                                  {orders.map((order, orderIndex) => (
-                                    <div className="agent-chat-order-row" key={order.id || orderIndex}>
-                                      <div className="agent-chat-order-main">
-                                        <strong className="agent-chat-order-title">
-                                          {MOBILE_NETWORK_BRANDS[order.provider] && <img src={MOBILE_NETWORK_BRANDS[order.provider].logo} alt="" />}
-                                          {[order.service, mobileNetworkLabel(order.provider)].filter(Boolean).join(" · ") || "Service order"}
-                                        </strong>
-                                        <time dateTime={order.createdAt}>{formatWidgetDate(order.createdAt)}</time>
+                                  {orders.map((order, orderIndex) => {
+                                    const orderState = orderStatusState[`${message.id}:${order.id}`] || {};
+                                    const canRequery = order.paymentStatus === "SETTLED" && order.fulfillmentStatus !== "FULFILLED" && order.id;
+                                    return (
+                                      <div className="agent-chat-order-row" key={order.id || orderIndex}>
+                                        <div className="agent-chat-order-main">
+                                          <strong className="agent-chat-order-title">
+                                            {MOBILE_NETWORK_BRANDS[order.provider] && <img src={MOBILE_NETWORK_BRANDS[order.provider].logo} alt="" />}
+                                            {[order.service, mobileNetworkLabel(order.provider)].filter(Boolean).join(" · ") || "Service order"}
+                                          </strong>
+                                          <time dateTime={order.createdAt}>{formatWidgetDate(order.createdAt)}</time>
+                                        </div>
+                                        <strong className="agent-chat-order-amount"><img src={CNGN_LOGO} alt="" />₦{new Intl.NumberFormat("en-NG").format(Number(order.amountNgn) || 0)}</strong>
+                                        <div className="agent-chat-order-statuses">
+                                          <span>Payment: {formatOrderStatus(order.paymentStatus)}</span>
+                                          <span>Fulfillment: {formatOrderStatus(order.fulfillmentStatus)}</span>
+                                        </div>
+                                        {(order.vtpassRequestId || order.explorerUrl) && (
+                                          <div className="agent-chat-order-links">
+                                            {order.vtpassRequestId && <a href="https://sandbox.vtpass.com/api-transactions" target="_blank" rel="noreferrer">VTpass request <code>{order.vtpassRequestId}</code></a>}
+                                            {order.explorerUrl && <a href={order.explorerUrl} target="_blank" rel="noreferrer">View CCD settlement</a>}
+                                          </div>
+                                        )}
+                                        {canRequery && (
+                                          <div className="agent-chat-order-requery">
+                                            <button type="button" onClick={() => checkStoredOrderStatus(message.id, order)} disabled={orderState.busy || widgetRefreshBusy || busy || historyBusy}>
+                                              {orderState.busy ? "Checking VTpass…" : "Check VTpass status"}
+                                            </button>
+                                            <small>Status lookup only; it does not submit another purchase.</small>
+                                          </div>
+                                        )}
+                                        {orderState.message && <small className="agent-chat-order-requery-result" role="status">{orderState.message}</small>}
                                       </div>
-                                      <strong className="agent-chat-order-amount"><img src={CNGN_LOGO} alt="" />₦{new Intl.NumberFormat("en-NG").format(Number(order.amountNgn) || 0)}</strong>
-                                      <div className="agent-chat-order-statuses">
-                                        <span>Payment: {formatOrderStatus(order.paymentStatus)}</span>
-                                        <span>Fulfillment: {formatOrderStatus(order.fulfillmentStatus)}</span>
-                                      </div>
-                                    </div>
-                                  ))}
+                                    );
+                                  })}
                                 </div>
                               )}
                               <time className="agent-chat-orders-updated" dateTime={widget.data?.checkedAt}>{`Updated ${formatWidgetDate(widget.data?.checkedAt)}`}</time>
@@ -1184,7 +1307,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                 {networkBrand ? <img src={networkBrand.logo} alt="" /> : <ChatIcon name="phone" size={17} />}
                               </span>
                               <div>
-                                <span className="agent-chat-draft-label">SERVICE CHECKOUT</span>
+                                <span className="agent-chat-draft-label">VTPASS SANDBOX CHECKOUT</span>
                                 <h3>{mobileNetworkLabel(actionDraft.provider)} {actionDraft.serviceId}</h3>
                               </div>
                               <span className="agent-chat-review-state">Review</span>
@@ -1236,7 +1359,10 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                             {state.error && (
                               <div className="agent-chat-action-error" role="alert">
                                 <p>{state.error}</p>
-                                {state.errorDetails?.vtpassRequestId && <span>VTpass request ID: <code>{state.errorDetails.vtpassRequestId}</code></span>}
+                                {state.errorDetails?.vtpassRequestId && <span>VTpass request ID: <code>{state.errorDetails.vtpassRequestId}</code> · <a href="https://sandbox.vtpass.com/api-transactions" target="_blank" rel="noreferrer">Open VTpass API Transactions</a></span>}
+                                {state.errorDetails?.vtpassCode === "016" && state.errorDetails?.fulfillmentMode === "vtpass-sandbox" && state.errorDetails?.serviceId === "airtime" && state.errorDetails?.provider === "MTN" && (
+                                  <span>For MTN Sandbox success testing, use its documented test number <code>08011111111</code>. This only simulates a sandbox success; it does not top up a real phone.</span>
+                                )}
                                 {state.errorDetails?.ccdExplorerUrl && <a href={state.errorDetails.ccdExplorerUrl} target="_blank" rel="noreferrer">View settled CCD payment</a>}
                               </div>
                             )}
@@ -1255,10 +1381,10 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                               <button
                                 type="button"
                                 className="agent-chat-primary-action"
-                                onClick={() => settleX402Purchase(actionDraft, state.payment)}
+                                onClick={() => checkVtpassStatus(actionDraft, state.payment)}
                                 disabled={state.busy || widgetRefreshBusy || busy || historyBusy}
                               >
-                                {state.busy ? "Checking payment…" : "Retry fulfillment check"}
+                                {state.busy ? "Checking VTpass…" : "Check VTpass status"}
                                 {!state.busy && <ChatIcon name="arrow" size={15} />}
                               </button>
                             ) : state.quote ? (
@@ -1296,7 +1422,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                               {actionDraft.recipientAgent && !state.payment && !state.receipt
                                 ? "Your Concordium Wallet pays only after you review the exact CCD amount and approve it."
                                 : state.receipt?.order?.payment_status === "SETTLED" || state.payment
-                                ? "Concordium payment submitted; check the fulfillment status above."
+                                ? "Concordium payment is settled. Status checks only query VTpass; they never submit another purchase."
                                 : "Review and approve the CCD payment in Concordium Wallet."}
                             </p>
                           </article>

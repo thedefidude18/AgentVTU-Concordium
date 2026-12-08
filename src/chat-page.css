@@ -1175,6 +1175,53 @@
   font-size: 9px;
 }
 
+.agent-chat-order-links,
+.agent-chat-order-requery {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 12px;
+}
+
+.agent-chat-order-links a {
+  color: #435baf;
+  font-size: 10px;
+  text-decoration: none;
+}
+
+.agent-chat-order-links a:hover {
+  text-decoration: underline;
+}
+
+.agent-chat-order-requery button {
+  min-height: 28px;
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: #dfe6fc;
+  color: #263b83;
+  font-size: 10px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.agent-chat-order-requery button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.agent-chat-order-requery small,
+.agent-chat-order-requery-result {
+  color: #66708d;
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.agent-chat-order-requery-result {
+  grid-column: 1 / -1;
+}
+
 .agent-chat-orders-empty,
 .agent-chat-response-widget-error {
   margin: 0;

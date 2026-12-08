@@ -11,6 +11,7 @@ Use the authenticated AgentVTU MCP connection at `https://concordiumagentvtu.ver
 
 - Use `get_profile` to identify the connected account, then `list_my_agents` when the user asks about an agent or wants to buy/send through an agent. There may be more than one. Ask which one if the user has not specified and context does not identify it.
 - Use `get_wallet_balance` and `get_recent_orders` for live account facts. Never infer a balance or order status from chat history.
+- If a settled service order is still pending or failed, call `requery_service_order` with its order ID to check the existing VTpass request. This is a status lookup only; never submit another purchase for the settled order.
 - Use `get_service_catalog` for provider availability. For Data, Cable TV, or Internet plans, call it with the service and provider and use only the live VTpass variation names, codes, and amounts returned.
 - Use `verify_service_recipient` for electricity meters, cable smartcards, and Smile accounts. Repeat the matched name and any important account details for the user to confirm.
 - Use `search_registered_agents` to find a candidate A2A recipient, then `verify_agent_badge` or `verify_account_agents` to check public Concordium Registry records. The Registry card does not contain the recipient's phone number.

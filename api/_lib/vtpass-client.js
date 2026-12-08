@@ -58,6 +58,10 @@ function getVtpassBaseUrl() {
   return (process.env.VTPASS_BASE_URL || "https://sandbox.vtpass.com/api").replace(/\/+$/, "");
 }
 
+function getVtpassMode() {
+  return getVtpassBaseUrl().includes("sandbox") ? "vtpass-sandbox" : "vtpass-production";
+}
+
 function assertVtpassEnvironment() {
   const baseUrl = getVtpassBaseUrl();
   if (!baseUrl.includes("sandbox") && process.env.VTPASS_ALLOW_PRODUCTION !== "true") {
@@ -318,7 +322,7 @@ export async function fulfillWithVtpass({
     // connection dropped after the request may have reached their API.
     return {
       requestId,
-      mode: "vtpass-sandbox",
+      mode: getVtpassMode(),
       vtpassServiceId,
       outcome: "PENDING",
       status: "VTpass response not received; outcome unknown",
@@ -353,7 +357,7 @@ export async function fulfillWithVtpass({
 
   return {
     requestId,
-    mode: "vtpass-sandbox",
+    mode: getVtpassMode(),
     vtpassServiceId,
     code,
     responseDescription: payload.response_description || null,
@@ -362,6 +366,56 @@ export async function fulfillWithVtpass({
     transactionId: payload.content?.transactions?.transactionId || null,
     purchasedCode: payload.purchased_code || payload.token || payload.content?.transactions?.token || null,
     httpStatus: response.status,
+    raw: payload,
+  };
+}
+
+export async function requeryVtpassTransaction({ requestId, fetchImpl = fetch }) {
+  const baseUrl = assertVtpassEnvironment();
+  const normalizedRequestId = String(requestId || "").trim();
+  if (!/^[A-Za-z0-9_-]{10,80}$/.test(normalizedRequestId)) {
+    throw new HttpError(400, "VTPASS_REQUEST_ID_INVALID", "A valid VTpass request ID is required to check fulfillment status.");
+  }
+
+  let response;
+  try {
+    response = await fetchImpl(`${baseUrl}/requery`, {
+      method: "POST",
+      headers: getVtpassHeaders("POST"),
+      body: JSON.stringify({ request_id: normalizedRequestId }),
+    });
+  } catch {
+    throw new HttpError(502, "VTPASS_REQUERY_UNAVAILABLE", "VTpass status could not be checked. No new purchase request was sent.");
+  }
+
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new HttpError(502, "VTPASS_REQUERY_FAILED", payload.response_description || "VTpass could not return the transaction status.");
+  }
+
+  const code = payload.code == null ? null : String(payload.code).padStart(3, "0");
+  const transaction = payload.content?.transactions || {};
+  const status = transaction.status || payload.response_description || "Status not yet available";
+  const normalizedStatus = String(status).trim().toLowerCase();
+  const successStatuses = new Set(["delivered", "successful", "success", "completed", "transaction successful"]);
+  const pendingStatuses = new Set(["pending", "processing", "initiated", "queued", "submitted", "in progress"]);
+  const failedCodes = new Set(["010", "011", "012", "013", "016", "017", "018", "019", "021", "022", "023", "024", "027", "028", "030", "034", "035", "040", "091"]);
+  let outcome = "PENDING";
+  if (successStatuses.has(normalizedStatus)) outcome = "FULFILLED";
+  else if (failedCodes.has(code) || /fail|reject|reversal|not processed/i.test(String(status))) outcome = "FAILED";
+  else if (pendingStatuses.has(normalizedStatus) || code === "000" || code === "001" || code === "099" || code === "089") outcome = "PENDING";
+
+  return {
+    requestId: payload.requestId || normalizedRequestId,
+    mode: getVtpassMode(),
+    code,
+    responseDescription: payload.response_description || null,
+    outcome,
+    status,
+    transactionId: transaction.transactionId || null,
+    purchasedCode: payload.purchased_code || payload.token || transaction.token || null,
+    httpStatus: response.status,
+    checkedAt: new Date().toISOString(),
     raw: payload,
   };
 }

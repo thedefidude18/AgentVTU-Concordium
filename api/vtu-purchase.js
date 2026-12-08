@@ -3,7 +3,7 @@ import { HttpError, json, queryValue, readJsonBody, sendHttpError } from "./_sha
 import { createAgentVerificationMiddleware } from "./_lib/agent-verification-middleware.js";
 import { getIdentityStore } from "./_lib/identity-store.js";
 import { lookupTestnetConcordiumBadge } from "./concordium-badge.js";
-import { fulfillWithVtpass, getVtpassVariations, prepareVtpassCheckout, verifyVtpassCustomer } from "./_lib/vtpass-client.js";
+import { fulfillWithVtpass, getVtpassVariations, prepareVtpassCheckout, requeryVtpassTransaction, verifyVtpassCustomer } from "./_lib/vtpass-client.js";
 import {
   buildPaymentRequiredChallenge,
   buildPaymentResponseHeader,
@@ -19,11 +19,73 @@ export function createVtuPurchaseService({
   verifyRecipientAgent = lookupTestnetConcordiumBadge,
   settlePayment = verifyAndSettleConcordiumPayment,
   fulfill = fulfillWithVtpass,
+  requeryFulfillment = requeryVtpassTransaction,
 } = {}) {
   return {
     async listOrders(userId) {
       if (!userId) throw new HttpError(400, "USER_ID_REQUIRED", "A userId query parameter is required.");
       return store.listVtuOrdersByUser(userId);
+    },
+
+    async requeryOrder({ userId, ownerAccount, orderId }) {
+      const user = ownerAccount ? await store.getUserByAccount(ownerAccount) : await store.getUserById(userId);
+      if (!user || user.id !== userId || user.concordium_account !== ownerAccount) {
+        throw new HttpError(403, "ORDER_OWNER_MISMATCH", "The signed-in Concordium account does not own this service order.");
+      }
+      const order = await store.getVtuOrder(orderId);
+      if (!order || order.user_id !== user.id) {
+        throw new HttpError(404, "ORDER_NOT_FOUND", "That service order does not belong to the signed-in account.");
+      }
+      if (order.payment_status !== "SETTLED" || !order.tx_hash) {
+        throw new HttpError(409, "ORDER_PAYMENT_NOT_SETTLED", "Only an order with a confirmed CCD settlement can be checked with VTpass.");
+      }
+      if (order.fulfillment_status === "FULFILLED") {
+        return {
+          order: { id: order.id, payment_status: order.payment_status, fulfillment_status: order.fulfillment_status, tx_hash: order.tx_hash, vtpass_request_id: order.vtpass_request_id },
+          settlement: { txHash: order.tx_hash, ccdExplorerUrl: `https://testnet.ccdexplorer.io/transaction/${order.tx_hash}` },
+          fulfillment: order.vtpass_response_json || { outcome: "FULFILLED", status: "delivered", requestId: order.vtpass_request_id },
+          alreadyFulfilled: true,
+        };
+      }
+      if (!order.vtpass_request_id) {
+        throw new HttpError(409, "VTPASS_REQUEST_ID_MISSING", "This settled order has no VTpass request ID to requery. No repeat purchase was sent.");
+      }
+
+      const fulfillment = await requeryFulfillment({ requestId: order.vtpass_request_id });
+      const completedOrder = await store.updateVtuOrder(order.id, {
+        fulfillment_status: fulfillment.outcome,
+        vtpass_request_id: fulfillment.requestId || order.vtpass_request_id,
+        vtpass_response_json: fulfillment,
+      });
+      if (fulfillment.outcome !== order.fulfillment_status) {
+        await store.recordEvent({
+          agentId: order.agent_id,
+          userId: user.id,
+          eventType: "VTU_ORDER_STATUS_REQUERIED",
+          transactionHash: order.tx_hash,
+          verificationResult: {
+            orderId: order.id,
+            serviceId: order.service_id,
+            provider: order.provider,
+            previousFulfillmentStatus: order.fulfillment_status,
+            fulfillmentStatus: fulfillment.outcome,
+            vtpassRequestId: fulfillment.requestId || order.vtpass_request_id,
+            vtpassCode: fulfillment.code,
+          },
+        });
+      }
+      return {
+        order: {
+          id: completedOrder.id,
+          payment_status: completedOrder.payment_status,
+          fulfillment_status: completedOrder.fulfillment_status,
+          tx_hash: completedOrder.tx_hash,
+          vtpass_request_id: completedOrder.vtpass_request_id,
+        },
+        settlement: { txHash: completedOrder.tx_hash, ccdExplorerUrl: `https://testnet.ccdexplorer.io/transaction/${completedOrder.tx_hash}` },
+        fulfillment,
+        alreadyFulfilled: false,
+      };
     },
 
     async processPurchase({
@@ -165,6 +227,14 @@ export function createVtuPurchaseService({
       if (order.fulfillment_status === "FULFILLED") {
         throw new HttpError(409, "ORDER_ALREADY_FULFILLED", "This x402 order has already been settled and fulfilled.");
       }
+      if (order.payment_status === "SETTLED" || order.tx_hash) {
+        throw new HttpError(409, "ORDER_ALREADY_SETTLED", "This CCD payment is already settled. Check the existing VTpass request status; AgentVTU will not submit a second purchase.", {
+          orderId: order.id,
+          fulfillmentStatus: order.fulfillment_status,
+          vtpassRequestId: order.vtpass_request_id || null,
+          txHash: order.tx_hash || null,
+        });
+      }
 
       const settlement = await settlePayment({
         paymentSignature: parsedSig,
@@ -239,14 +309,20 @@ export function createVtuPurchaseService({
 
       if (outcome === "FAILED") {
         const requestRef = fulfillment.requestId ? ` VTpass request ID: ${fulfillment.requestId}.` : "";
-        const message = fulfillment.code === "028"
-          ? `Concordium payment settled, but VTpass rejected the service: this product is not whitelisted on your VTpass account (code 028). Enable the product under Whitelist Products in VTpass Sandbox, then retry fulfillment using this checkout.${requestRef}`
+        const message = fulfillment.code === "016" && fulfillment.mode === "vtpass-sandbox" && order.service_id === "airtime" && order.provider === "MTN"
+          ? `Concordium payment settled, but VTpass Sandbox simulated a failed MTN airtime purchase for this test number. Use 08011111111 to simulate a successful MTN Sandbox vend; this did not deliver airtime.${requestRef}`
+          : fulfillment.code === "028"
+          ? `Concordium payment settled, but VTpass rejected the service: this product is not whitelisted on your VTpass account (code 028). Enable the product under Whitelist Products in VTpass Sandbox, then requery this request or contact support to reconcile it. AgentVTU will not submit a second purchase for this settled order.${requestRef}`
           : `Concordium payment settled, but VTpass rejected the service${fulfillment.code ? ` (code ${fulfillment.code})` : ""}: ${fulfillment.responseDescription || fulfillment.status || "fulfillment failed"}.${requestRef}`;
         throw new HttpError(502, "VTPASS_FULFILLMENT_REJECTED", message, {
           orderId: order.id,
           fulfillmentStatus: "FAILED",
           vtpassRequestId: fulfillment.requestId || null,
           vtpassTransactionId: fulfillment.transactionId || null,
+          vtpassCode: fulfillment.code || null,
+          fulfillmentMode: fulfillment.mode || null,
+          serviceId: order.service_id,
+          provider: order.provider,
           txHash: settlement.txHash,
           ccdExplorerUrl: settlement.ccdExplorerUrl,
         });
@@ -287,6 +363,14 @@ export default async function handler(req, res) {
 
     if (req.method === "POST") {
       const body = await readJsonBody(req);
+      if (body.action === "requeryFulfillment") {
+        const result = await service.requeryOrder({
+          userId: body.userId,
+          ownerAccount: body.ownerAccount,
+          orderId: body.orderId,
+        });
+        return json(res, 200, result);
+      }
       if (body.action === "verifyCustomer") {
         const capability = SERVICE_CAPABILITY_MAP[body.serviceId];
         if (!capability || !SERVICE_PROVIDERS[body.serviceId]?.includes(body.provider)) {

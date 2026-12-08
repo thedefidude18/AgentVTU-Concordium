@@ -49,7 +49,7 @@ Configure a remote Streamable HTTP server using the endpoint above. Clients must
 | Scope | Tools | What they access |
 | --- | --- | --- |
 | `vtu:read` | `get_profile`, `get_identity_status`, `list_my_agents`, `get_wallet_balance`, `get_recent_orders`, `get_agent_activity` | The signed-in Concordium account, real AgentVTU agent records, live Testnet balance, and persisted order/activity history. |
-| `vtu:checkout` | `verify_service_recipient`, `prepare_service_checkout`, `complete_service_checkout` | VTpass recipient verification, live service-plan catalog checks, unpaid x402 quotes, and fulfillment after an exact on-chain CCD payment is verified. |
+| `vtu:checkout` | `verify_service_recipient`, `prepare_service_checkout`, `complete_service_checkout`, `requery_service_order` | VTpass recipient verification, live service-plan catalog checks, unpaid x402 quotes, fulfillment after payment, and safe status requery of an existing VTpass request. |
 | `vtu:transfer` | `prepare_agent_ccd_transfer`, `confirm_agent_ccd_transfer` | Verified A2A CCD transfer drafts and persistent confirmation of the exact wallet transaction. |
 | Public | `get_service_catalog`, `search_registered_agents`, `verify_agent_badge`, `verify_account_agents` | Service/provider availability, live plan catalog, AgentVTU's public agent directory, and public Concordium Testnet Registry data. |
 
@@ -60,6 +60,7 @@ Current VTpass Sandbox services are Airtime and Data for MTN, Airtel, Glo, and 9
 ## Payment and A2A behavior
 
 - `prepare_service_checkout` checks the owner, active sending agent, agent permissions, current VTpass product details, then creates an unpaid order and CCD x402 quote. It never sends payment or requests a VTpass purchase.
+- `requery_service_order` checks the existing VTpass request ID for an already-settled order. It never calls the purchase endpoint or submits another vend.
 - `agentId` identifies the sending agent. A phone number or service account is normally the customer recipient; leave `recipientAgentId` empty for ordinary purchases. Use `recipientAgentId` only when the user explicitly requests service for a different registered agent and confirms the exact phone/account number. Only those A2A service purchases require the sender's `agent_to_agent` permission.
 - Show the exact checkout details and get the user's approval. The user signs and submits the CCD transfer using Concordium Wallet. The assistant then passes the transaction hash to `complete_service_checkout`; AgentVTU checks the sender, treasury destination, amount, and order on-chain before requesting VTpass fulfillment.
 - `prepare_agent_ccd_transfer` validates the sender agent and the recipient's active Registry badge, then returns a draft. The user submits it in Concordium Wallet. `confirm_agent_ccd_transfer` rechecks the provided sender, recipient badge, and amount against the on-chain transfer, then records its hash and Concordium Explorer URL in persistent activity.

@@ -219,6 +219,32 @@ export function createAgentVtuMcpServer({
     })) });
   });
 
+  register(server, "requery_service_order", {
+    title: "Check VTpass order status",
+    description: "Requery the existing VTpass request ID for one of the connected owner's already-settled service orders. This is a status lookup only; it never submits another purchase.",
+    inputSchema: { orderId: z.string().trim().min(5).max(80) },
+    annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
+    _meta: CHECKOUT_SECURITY,
+  }, async ({ orderId }) => {
+    requireAuth(auth, "vtu:checkout");
+    const user = await store.getUserByAccount(auth.accountAddress);
+    if (!user) throw new HttpError(404, "ORDER_NOT_FOUND", "No AgentVTU owner profile is linked to this wallet.");
+    const result = await purchaseService.requeryOrder({ userId: user.id, ownerAccount: auth.accountAddress, orderId });
+    return ok({
+      orderId: result.order.id,
+      paymentStatus: result.order.payment_status,
+      fulfillmentStatus: result.order.fulfillment_status,
+      vtpassRequestId: result.fulfillment.requestId || result.order.vtpass_request_id || null,
+      vtpassCode: result.fulfillment.code || null,
+      vtpassStatus: result.fulfillment.status || null,
+      vtpassTransactionId: result.fulfillment.transactionId || null,
+      transactionHash: result.settlement.txHash,
+      explorerUrl: result.settlement.ccdExplorerUrl,
+      checkedAt: result.fulfillment.checkedAt || null,
+      alreadyFulfilled: result.alreadyFulfilled === true,
+    });
+  });
+
   register(server, "verify_service_recipient", {
     title: "Verify a service recipient",
     description: "Verify an electricity meter, cable TV smartcard, or Smile email with VTpass Sandbox before preparing a checkout. Returns customer details, so requires the user's authorization.",
