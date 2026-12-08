@@ -1401,7 +1401,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                 {state.receipt.fulfillment?.requestId && <small>VTpass request: <code>{state.receipt.fulfillment.requestId}</code></small>}
                                 {state.receipt.fulfillment?.transactionId && <small>VTpass transaction: <code>{state.receipt.fulfillment.transactionId}</code></small>}
                                 {state.receipt.fulfillment?.purchasedCode && <small>VTpass delivery detail: <code>{state.receipt.fulfillment.purchasedCode}</code></small>}
-                                {state.payment && <small>{state.payment.sponsored ? `Network fee sponsored by ${shortAddress(state.payment.sponsorAccount)}` : "Network fee paid by the sender"}</small>}
+                                {state.payment && <small>{state.payment.sponsored ? `Sponsored by ${shortAddress(state.payment.sponsorAccount)}` : "Network fee paid by the sender"}</small>}
                                 {state.receipt.settlement?.ccdExplorerUrl && (
                                   <a href={state.receipt.settlement.ccdExplorerUrl} target="_blank" rel="noreferrer">View settlement</a>
                                 )}

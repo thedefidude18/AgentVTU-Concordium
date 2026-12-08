@@ -348,6 +348,7 @@ function RechargeConsole({
   const [busy, setBusy] = useState(false);
   const [statusStep, setStatusStep] = useState("");
   const [receipt, setReceipt] = useState(null);
+  const [feeSponsor, setFeeSponsor] = useState("");
   const [error, setError] = useState("");
   const [errorDetails, setErrorDetails] = useState(null);
   const [variationList, setVariationList] = useState([]);
@@ -497,6 +498,7 @@ function RechargeConsole({
     setError("");
     setErrorDetails(null);
     setReceipt(null);
+    setFeeSponsor("");
     setStatusStep("Checking agent verification & requesting x402 quote…");
     try {
       if (!userId || !selectedAgentId) {
@@ -593,6 +595,7 @@ function RechargeConsole({
         }
         setStatusStep("Sponsor co-signed the network fee. Review and approve the CCD payment in Concordium Wallet…");
         txHash = await walletProvider.sponsorTransaction(wallet.account, sponsorPayload.sponsoredTransaction);
+        setFeeSponsor(accept.extra.feePayer);
       } else {
         txHash = await walletProvider.sendTransaction(
           wallet.account,
@@ -814,6 +817,9 @@ function RechargeConsole({
                 {receipt.fulfillment?.purchasedCode && <span>VTpass token / delivery detail: <code>{receipt.fulfillment.purchasedCode}</code></span>}
                 {receipt.fulfillment?.voucherCode && (
                   <span>Voucher Code: <code>{receipt.fulfillment.voucherCode}</code></span>
+                )}
+                {feeSponsor && (
+                  <span title={feeSponsor}>Sponsored by <code>{feeSponsor.slice(0, 8)}…{feeSponsor.slice(-6)}</code></span>
                 )}
                 <a href={receipt.settlement?.ccdExplorerUrl} target="_blank" rel="noreferrer">
                   View transaction on CCDExplorer →
