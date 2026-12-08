@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { HttpError, json, queryValue, readJsonBody, sendHttpError } from "./_shared.js";
 import { createAgentVerificationMiddleware } from "./_lib/agent-verification-middleware.js";
 import { getIdentityStore } from "./_lib/identity-store.js";
-import { fulfillWithVtpass } from "./_lib/vtpass-client.js";
+import { fulfillWithVtpass, prepareVtpassCheckout } from "./_lib/vtpass-client.js";
 import {
   buildPaymentRequiredChallenge,
   buildPaymentResponseHeader,
@@ -32,6 +32,7 @@ export function createVtuPurchaseService({
       provider,
       recipient,
       amountNgn,
+      serviceDetails = {},
       paymentSignatureHeader = null,
     }) {
       const capability = SERVICE_CAPABILITY_MAP[serviceId];
@@ -44,12 +45,15 @@ export function createVtuPurchaseService({
       if (!SERVICE_PROVIDERS[serviceId]?.includes(provider.trim())) {
         throw new HttpError(400, "INVALID_PROVIDER", "Select a provider supported for this service.");
       }
-      if (!recipient || typeof recipient !== "string" || recipient.trim().length < 3) {
+      if (!recipient || typeof recipient !== "string" || recipient.trim().length < 3 || recipient.trim().length > 100) {
         throw new HttpError(400, "RECIPIENT_REQUIRED", "Enter a valid recipient phone, meter, smartcard, or email.");
       }
+      const orderRecipient = serviceId === "internet" && provider === "Smile"
+        ? recipient.trim()
+        : recipient.trim().replace(/\D/g, "");
       const naira = Number(amountNgn);
-      if (!Number.isFinite(naira) || naira < 50 || naira > 50000) {
-        throw new HttpError(400, "INVALID_AMOUNT", "Amount must be between ₦50 and ₦50,000.");
+      if (!Number.isInteger(naira) || naira < 50 || naira > 50000) {
+        throw new HttpError(400, "INVALID_AMOUNT", "Amount must be a whole-naira value between ₦50 and ₦50,000.");
       }
 
       // 1. Central Agent Verification Middleware (blocks unverified / non-ACTIVE / over-limit agents)
@@ -63,6 +67,13 @@ export function createVtuPurchaseService({
 
       // 2. If no x402 PAYMENT-SIGNATURE header, return 402 Payment Required challenge
       if (!paymentSignatureHeader) {
+        const preparedServiceDetails = await prepareVtpassCheckout({
+          serviceId,
+          provider: provider.trim(),
+          recipient: orderRecipient,
+          amountNgn: naira,
+          serviceDetails,
+        });
         const orderId = `vtu_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
         const amountMicroCcd = ngnToMicroCcd(naira);
         const { challenge, headerValue } = buildPaymentRequiredChallenge({
@@ -78,11 +89,12 @@ export function createVtuPurchaseService({
           agent_id: agent.id,
           service_id: serviceId,
           provider: provider.trim(),
-          recipient: recipient.trim(),
+          recipient: orderRecipient,
           amount_ngn: naira,
           amount_micro_ccd: amountMicroCcd,
           payment_status: "PAYMENT_REQUIRED",
           fulfillment_status: "PENDING",
+          service_details_json: preparedServiceDetails,
         });
 
         return {
@@ -96,6 +108,7 @@ export function createVtuPurchaseService({
             code: "PAYMENT_REQUIRED",
             orderId: order.id,
             amountMicroCcd,
+            serviceDetails: preparedServiceDetails,
             x402: challenge,
           },
         };
@@ -131,6 +144,7 @@ export function createVtuPurchaseService({
           provider: order.provider,
           recipient: order.recipient,
           amountNgn: order.amount_ngn,
+          serviceDetails: order.service_details_json || {},
         });
       } catch (error) {
         // Concordium is already settled. Preserve the payment and record the
@@ -233,6 +247,7 @@ export default async function handler(req, res) {
         provider: body.provider,
         recipient: body.recipient,
         amountNgn: body.amountNgn,
+        serviceDetails: body.serviceDetails || {},
         paymentSignatureHeader,
       });
       return json(res, result.status, result.body, result.headers);

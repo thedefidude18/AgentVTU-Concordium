@@ -50,13 +50,6 @@ const serviceOptions = {
     providers: ["MTN", "Airtel", "Glo", "9mobile"],
     recipientLabel: "Phone number",
     recipientPlaceholder: "0803 123 4567",
-    plans: [
-      { label: "500 MB", price: 150 },
-      { label: "1 GB", price: 300 },
-      { label: "2 GB", price: 550 },
-      { label: "5 GB", price: 1300 },
-      { label: "10 GB", price: 2500 },
-    ],
   },
   electricity: {
     label: "Electricity",
@@ -84,10 +77,9 @@ const serviceOptions = {
     label: "Internet",
     description: "Pay an internet subscription",
     providerLabel: "Internet provider",
-    providers: ["Smile", "Spectranet", "FibreOne"],
-    recipientLabel: "Account number",
-    recipientPlaceholder: "Enter account number",
-    amounts: [1000, 2000, 5000, 10000],
+    providers: ["Smile", "Spectranet"],
+    recipientLabel: "Smile email or Spectranet account number",
+    recipientPlaceholder: "Enter the account identifier",
   },
   giftcard: {
     label: "Giftcard",
@@ -110,7 +102,7 @@ const serviceIconById = {
   giftcard: "gift",
 };
 
-const connectedServiceIds = new Set(["airtime"]);
+const connectedServiceIds = new Set(["airtime", "data", "electricity", "cable", "internet"]);
 
 const formatNaira = (amount) => new Intl.NumberFormat("en-NG", { maximumFractionDigits: 0 }).format(amount);
 
@@ -346,10 +338,9 @@ function RechargeConsole({
   onConnect,
   navigate,
   preferredAgentId,
+  preferredServiceDetails = {},
 }) {
   const service = serviceOptions[serviceId] || serviceOptions.airtime;
-  const selectedPlan = service.plans?.find((plan) => plan.price === Number(amount));
-  const charge = selectedPlan?.price ?? Number(amount || 0);
   const [agents, setAgents] = useState([]);
   const [selectedAgentId, setSelectedAgentId] = useState("");
   const [busy, setBusy] = useState(false);
@@ -357,6 +348,16 @@ function RechargeConsole({
   const [receipt, setReceipt] = useState(null);
   const [error, setError] = useState("");
   const [errorDetails, setErrorDetails] = useState(null);
+  const [variationList, setVariationList] = useState([]);
+  const [variationCode, setVariationCode] = useState(preferredServiceDetails.variationCode || "");
+  const [catalogBusy, setCatalogBusy] = useState(false);
+  const [catalogError, setCatalogError] = useState("");
+  const [meterType, setMeterType] = useState(preferredServiceDetails.meterType || "prepaid");
+  const [contactPhone, setContactPhone] = useState(preferredServiceDetails.contactPhone || "");
+  const [accountId, setAccountId] = useState(preferredServiceDetails.accountId || "");
+  const [verification, setVerification] = useState(null);
+  const [verificationBusy, setVerificationBusy] = useState(false);
+  const [verificationError, setVerificationError] = useState("");
 
   const [userId, setUserId] = useState(() => {
     try {
@@ -384,16 +385,109 @@ function RechargeConsole({
             window.localStorage.setItem("agentvtu.userId", d.userId);
           } catch {}
         }
-        const preferred = list.find((a) => a.id === preferredAgentId && a.verification_status === "ACTIVE");
-        const firstActive = list.find((a) => a.verification_status === "ACTIVE");
+        const capability = serviceId === "airtime" || serviceId === "data" ? "airtime_recharge" : "bill_payments";
+        const eligible = (agent) => agent.verification_status === "ACTIVE"
+          && (agent.permissions_json?.allowedCapabilities || agent.allowedCapabilities || []).includes(capability);
+        const preferred = list.find((a) => a.id === preferredAgentId && eligible(a));
+        const firstActive = list.find(eligible);
         setSelectedAgentId((preferred || firstActive)?.id || "");
       })
       .catch(() => {});
     return () => { active = false; };
-  }, [userId, wallet.account, preferredAgentId]);
+  }, [userId, wallet.account, preferredAgentId, serviceId]);
 
-  const activeAgents = agents.filter((a) => a.verification_status === "ACTIVE");
+  const requiredCapability = serviceId === "airtime" || serviceId === "data" ? "airtime_recharge" : "bill_payments";
+  const isAgentEligible = (agent) => agent.verification_status === "ACTIVE"
+    && (agent.permissions_json?.allowedCapabilities || agent.allowedCapabilities || []).includes(requiredCapability);
+  const activeAgents = agents.filter(isAgentEligible);
+  const requiresCatalog = ["data", "cable", "internet"].includes(serviceId);
+  const selectedVariation = variationList.find((item) => item.code === variationCode) || null;
+  const charge = serviceId === "airtime" || serviceId === "electricity"
+    ? Number(amount || 0)
+    : Number(selectedVariation?.amountNgn || 0);
   const estimatedCcd = charge > 0 ? (charge / 100).toFixed(2) : "0.00";
+  const requiresCustomerVerification = serviceId === "electricity" || serviceId === "cable" || (serviceId === "internet" && provider === "Smile");
+  const verificationKey = `${serviceId}|${provider}|${recipient.trim()}|${meterType}`;
+  const verifiedForCurrentRecipient = verification?.key === verificationKey;
+
+  useEffect(() => {
+    setVerification(null);
+    setVerificationError("");
+    setAccountId("");
+  }, [serviceId, provider, meterType]);
+
+  useEffect(() => {
+    if (!requiresCatalog) {
+      setVariationList([]);
+      setVariationCode("");
+      setCatalogError("");
+      setCatalogBusy(false);
+      return undefined;
+    }
+    let active = true;
+    setCatalogBusy(true);
+    setCatalogError("");
+    setVariationList([]);
+    setVariationCode("");
+    fetch(`/api/vtpass-catalog?serviceId=${encodeURIComponent(serviceId)}&provider=${encodeURIComponent(provider)}`, { cache: "no-store" })
+      .then(async (response) => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(payload.error || "VTpass plan options could not be loaded.");
+        return payload;
+      })
+      .then((payload) => {
+        if (!active) return;
+        const list = Array.isArray(payload.variations) ? payload.variations : [];
+        setVariationList(list);
+        const preferred = list.find((item) => item.code === preferredServiceDetails.variationCode) || list[0];
+        setVariationCode(preferred?.code || "");
+        if (preferred) setAmount(preferred.amountNgn);
+        if (!list.length) setCatalogError("VTpass returned no plans for this provider.");
+      })
+      .catch((err) => {
+        if (active) setCatalogError(err?.message || "VTpass plan options could not be loaded.");
+      })
+      .finally(() => { if (active) setCatalogBusy(false); });
+    return () => { active = false; };
+  }, [serviceId, provider, requiresCatalog, preferredServiceDetails.variationCode, setAmount]);
+
+  const verifyCustomer = async () => {
+    if (!userId || !selectedAgentId || !wallet.account || !recipient.trim()) {
+      setVerificationError("Sign in, choose an active agent, and enter the recipient first.");
+      return false;
+    }
+    setVerificationBusy(true);
+    setVerificationError("");
+    setVerification(null);
+    setAccountId("");
+    try {
+      const response = await fetch("/api/vtpass-customer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId,
+          ownerAccount: wallet.account,
+          agentId: selectedAgentId,
+          serviceId,
+          provider,
+          recipient: recipient.trim(),
+          meterType,
+          amountNgn: 50,
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || "VTpass could not verify this recipient.");
+      const result = { ...payload, key: verificationKey };
+      setVerification(result);
+      if (payload.accounts?.length === 1) setAccountId(payload.accounts[0].id);
+      return true;
+    } catch (err) {
+      setVerificationError(err?.message || "VTpass could not verify this recipient.");
+      return false;
+    } finally {
+      setVerificationBusy(false);
+    }
+  };
 
   const payWithX402 = async () => {
     setBusy(true);
@@ -411,6 +505,18 @@ function RechargeConsole({
       if (!recipient.trim()) {
         throw new Error(`Enter a valid ${service.recipientLabel.toLowerCase()}.`);
       }
+      if (catalogBusy || (requiresCatalog && !selectedVariation)) {
+        throw new Error(catalogError || "Load and select a current VTpass plan before continuing.");
+      }
+      if (requiresCustomerVerification && !verifiedForCurrentRecipient) {
+        throw new Error("Verify the recipient with VTpass and review the returned account details first.");
+      }
+      if (serviceId === "internet" && provider === "Smile" && !accountId) {
+        throw new Error("Choose the Smile account to top up after verifying the email.");
+      }
+      if (["electricity", "cable", "internet"].includes(serviceId) && !contactPhone.trim()) {
+        throw new Error("Enter a contact phone number for this service.");
+      }
 
       const body = {
         userId,
@@ -420,6 +526,13 @@ function RechargeConsole({
         provider,
         recipient: recipient.trim(),
         amountNgn: charge,
+        serviceDetails: {
+          variationCode,
+          meterType,
+          contactPhone: ["airtime", "data"].includes(serviceId) ? recipient.trim() : contactPhone.trim(),
+          accountId,
+          subscriptionType: "change",
+        },
       };
 
       const challengeRes = await fetch("/api/vtu-purchase", {
@@ -512,11 +625,11 @@ function RechargeConsole({
   return (
     <>
       <p className="product-service-availability" role="note">
-        <strong>Only Airtime is connected to VTpass Sandbox.</strong> Coming soon / unavailable: Data, Electricity, Cable TV, Internet, Bookings, and Gift Cards.
+        <strong>Airtime, Data, Electricity, Cable TV, and Internet checkouts use VTpass Sandbox.</strong> Bookings and Gift Cards are coming soon / unavailable.
       </p>
       <div className="product-service-tabs" role="group" aria-label="Select service">
         {Object.entries(serviceOptions).map(([id, item]) => (
-          <button type="button" aria-pressed={serviceId === id} className={(serviceId === id ? "active " : "") + (!connectedServiceIds.has(id) ? "unavailable" : "")} key={id} title={connectedServiceIds.has(id) ? `${item.label} checkout is connected to VTpass Sandbox` : `${item.label} checkout is not integrated yet`} onClick={() => { setServiceId(id); setProvider(serviceOptions[id].providers?.[0] || ""); setAmount(serviceOptions[id].plans?.[0]?.price ?? serviceOptions[id].amounts?.[0] ?? 0); setRecipient(""); }}>
+          <button type="button" aria-pressed={serviceId === id} className={(serviceId === id ? "active " : "") + (!connectedServiceIds.has(id) ? "unavailable" : "")} key={id} title={connectedServiceIds.has(id) ? `${item.label} checkout is connected to VTpass Sandbox` : `${item.label} checkout is not integrated yet`} onClick={() => { setServiceId(id); setProvider(serviceOptions[id].providers?.[0] || ""); setAmount(serviceOptions[id].amounts?.[0] ?? 0); setRecipient(""); setVariationCode(""); setMeterType("prepaid"); setContactPhone(""); setAccountId(""); setVerification(null); }}>
             <span className={"product-tab-icon " + id}><Icon name={serviceIconById[id]} size={16} /></span>
             {item.label}
             {!connectedServiceIds.has(id) && <small>Soon</small>}
@@ -537,6 +650,16 @@ function RechargeConsole({
             <span className={"product-form-icon " + serviceId}><Icon name={serviceIconById[serviceId]} size={20} /></span>
             <div><h2>{service.label}</h2><p>{service.description}</p></div>
           </div>
+
+          {serviceId === "electricity" && (
+            <label className="product-field">
+              <span>Meter type</span>
+              <select value={meterType} onChange={(event) => setMeterType(event.target.value)}>
+                <option value="prepaid">Prepaid</option>
+                <option value="postpaid">Postpaid</option>
+              </select>
+            </label>
+          )}
 
           {serviceId === "airtime" || serviceId === "data" ? (
             <div className="product-field product-network-field">
@@ -572,46 +695,87 @@ function RechargeConsole({
           <label className="product-field">
             <span>{service.recipientLabel}</span>
             <input
-              type={serviceId === "airtime" || serviceId === "data" ? "tel" : "text"}
-              inputMode={serviceId === "airtime" || serviceId === "data" ? "numeric" : undefined}
-              maxLength={serviceId === "airtime" || serviceId === "data" ? 11 : 40}
+              type={serviceId === "internet" && provider === "Smile" ? "email" : serviceId === "airtime" || serviceId === "data" || serviceId === "cable" || serviceId === "internet" ? "tel" : "text"}
+              inputMode={serviceId === "internet" && provider === "Smile" ? undefined : serviceId === "airtime" || serviceId === "data" || serviceId === "cable" || serviceId === "internet" ? "numeric" : undefined}
+              maxLength={serviceId === "internet" && provider === "Smile" ? 100 : serviceId === "airtime" || serviceId === "data" ? 11 : 40}
               value={recipient}
-              onChange={(event) => setRecipient(serviceId === "airtime" || serviceId === "data" ? event.target.value.replace(/\D/g, "").slice(0, 11) : event.target.value.slice(0, 40))}
+              onChange={(event) => { setRecipient(serviceId === "internet" && provider === "Smile" ? event.target.value.slice(0, 100) : serviceId === "airtime" || serviceId === "data" ? event.target.value.replace(/\D/g, "").slice(0, 11) : serviceId === "cable" || serviceId === "internet" ? event.target.value.replace(/\D/g, "").slice(0, 40) : event.target.value.slice(0, 40)); setVerification(null); setVerificationError(""); }}
               placeholder={service.recipientPlaceholder}
             />
             {(serviceId === "airtime" || serviceId === "data") && <small className="product-field-hint">Enter the number you want to recharge.</small>}
           </label>
 
-          <div className="product-field">
-            <span>{service.plans ? "Choose a bundle" : "Choose an amount"}</span>
-            <div className={service.plans ? "product-plan-grid" : "product-amount-grid"}>
-              {(service.plans || service.amounts.map((value) => ({ label: `₦${formatNaira(value)}`, price: value }))).map((option) => (
-                <button type="button" key={option.price} className={Number(amount) === option.price ? "selected" : ""} aria-pressed={Number(amount) === option.price} onClick={() => setAmount(option.price)}>
-                  {service.plans ? <strong>{option.label}</strong> : <NgnAmount amount={option.price} />}
-                  {service.plans && <NgnAmount amount={option.price} />}
-                </button>
-              ))}
-            </div>
-          </div>
+          {serviceId !== "airtime" && serviceId !== "data" && (
+            <label className="product-field">
+              <span>Contact phone</span>
+              <input type="tel" inputMode="numeric" maxLength={14} value={contactPhone} onChange={(event) => setContactPhone(event.target.value.replace(/\D/g, "").slice(0, 14))} placeholder="0803 123 4567" />
+              <small className="product-field-hint">Used by VTpass for transaction notifications.</small>
+            </label>
+          )}
 
-          <label className="product-field product-custom-amount">
-            <span>Or enter a custom amount</span>
-            <div><span className="product-currency-prefix"><img src={CNGN_LOGO} alt="" />₦</span><input type="number" min="50" max="50000" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Enter amount" /></div>
-          </label>
+          {requiresCustomerVerification && (
+            <div className="product-field product-customer-verification">
+              <button type="button" className="product-outline-button" onClick={verifyCustomer} disabled={verificationBusy || !recipient.trim() || !selectedAgentId}>
+                {verificationBusy ? "Verifying with VTpass…" : verifiedForCurrentRecipient ? "Recipient verified" : "Verify recipient with VTpass"}
+              </button>
+              {verificationError && <div className="product-wallet-alert" role="alert">{verificationError}</div>}
+              {verifiedForCurrentRecipient && verification?.customerName && <p role="status">Verified customer: <strong>{verification.customerName}</strong>{verification.address ? ` · ${verification.address}` : ""}</p>}
+              {verifiedForCurrentRecipient && verification?.minPurchaseAmount && <p>Minimum purchase: ₦{formatNaira(verification.minPurchaseAmount)}</p>}
+              {verifiedForCurrentRecipient && verification?.accounts?.length > 0 && (
+                <label className="product-field">
+                  <span>Verified Smile account</span>
+                  <select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
+                    <option value="">Choose an account</option>
+                    {verification.accounts.map((account) => <option key={account.id} value={account.id}>{account.name || account.id} · {account.id}</option>)}
+                  </select>
+                </label>
+              )}
+            </div>
+          )}
+
+          {requiresCatalog ? (
+            <label className="product-field">
+              <span>{serviceId === "data" ? "VTpass data bundle" : serviceId === "cable" ? "VTpass bouquet" : "VTpass internet plan"}</span>
+              <select value={variationCode} onChange={(event) => { const next = variationList.find((item) => item.code === event.target.value); setVariationCode(event.target.value); if (next) setAmount(next.amountNgn); }} disabled={catalogBusy || variationList.length === 0}>
+                {catalogBusy && <option value="">Loading VTpass plans…</option>}
+                {!catalogBusy && variationList.length === 0 && <option value="">No VTpass plans available</option>}
+                {variationList.map((item) => <option key={item.code} value={item.code}>{item.name} · ₦{formatNaira(item.amountNgn)}</option>)}
+              </select>
+              {catalogError && <small className="product-field-hint" role="alert">{catalogError}</small>}
+            </label>
+          ) : (
+            <div className="product-field">
+              <span>Choose an amount</span>
+              <div className="product-amount-grid">
+                {service.amounts.map((value) => (
+                  <button type="button" key={value} className={Number(amount) === value ? "selected" : ""} aria-pressed={Number(amount) === value} onClick={() => setAmount(value)}>
+                    <NgnAmount amount={value} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {!requiresCatalog && (
+            <label className="product-field product-custom-amount">
+              <span>Or enter a custom amount</span>
+              <div><span className="product-currency-prefix"><img src={CNGN_LOGO} alt="" />₦</span><input type="number" min={serviceId === "electricity" ? verification?.minPurchaseAmount || 50 : 50} max="50000" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Enter amount" /></div>
+            </label>
+          )}
 
           <div className="product-field">
             <span>Executing Agent (Verified Active Required)</span>
             {activeAgents.length > 0 ? (
               <select className="onboarding-input" value={selectedAgentId} onChange={(e) => setSelectedAgentId(e.target.value)}>
                 {agents.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name} ({a.verification_status})
+                  <option key={a.id} value={a.id} disabled={!isAgentEligible(a)}>
+                    {a.name} ({isAgentEligible(a) ? "ready" : a.verification_status === "ACTIVE" ? "service permission required" : a.verification_status})
                   </option>
                 ))}
               </select>
             ) : (
               <div className="onboarding-lock-banner">
-                <span>No ACTIVE verified agent found.</span>
+                <span>No ACTIVE agent has permission for this service.</span>
                 <button type="button" className="product-text-button" onClick={() => navigate("create-agent")}>
                   Onboard an agent <Icon name="arrow" size={14} />
                 </button>
@@ -633,6 +797,7 @@ function RechargeConsole({
               <div style={{ fontSize: "0.9rem", marginTop: "6px", display: "grid", gap: "4px" }}>
                 <span>VTpass Request ID: <code>{receipt.fulfillment?.requestId}</code></span>
                 {receipt.fulfillment?.transactionId && <span>VTpass Transaction ID: <code>{receipt.fulfillment.transactionId}</code></span>}
+                {receipt.fulfillment?.purchasedCode && <span>VTpass token / delivery detail: <code>{receipt.fulfillment.purchasedCode}</code></span>}
                 {receipt.fulfillment?.voucherCode && (
                   <span>Voucher Code: <code>{receipt.fulfillment.voucherCode}</code></span>
                 )}
@@ -653,7 +818,7 @@ function RechargeConsole({
               className="product-checkout-button"
               type="button"
               onClick={payWithX402}
-              disabled={busy || charge <= 0 || !selectedAgentId}
+              disabled={busy || charge <= 0 || !selectedAgentId || !activeAgents.some((agent) => agent.id === selectedAgentId) || catalogBusy || (requiresCustomerVerification && !verifiedForCurrentRecipient) || (serviceId === "internet" && provider === "Smile" && !accountId)}
             >
               {busy ? "Processing x402 payment…" : charge > 0 ? (
                 <span className="product-checkout-currencies">
@@ -682,7 +847,7 @@ function RechargeConsole({
           <article className="product-panel product-security-note">
             <span className="product-security-icon"><Icon name="shield" size={17} /></span>
             <strong>Concordium testnet mode</strong>
-            <p>This calls the VTpass Sandbox API. Sandbox fulfillment does not deliver production airtime; review any CCD Testnet transfer in Concordium Wallet before approving it.</p>
+            <p>This calls the VTpass Sandbox API. Sandbox fulfillment does not deliver production services; review any CCD Testnet transfer in Concordium Wallet before approving it.</p>
             <span className="product-network-caption"><img src={concordiumBadge} alt="" /> Concordium Testnet</span>
           </article>
         </aside>
@@ -695,7 +860,7 @@ function RechargeConsole({
 function ServiceCatalog({ openService }) {
   return (
     <>
-      <PageHeading eyebrow="AGENTVTU SERVICES" title="Services" description="Airtime checkout is connected to VTpass Sandbox. Other products remain unavailable until their real provider flows are integrated." />
+      <PageHeading eyebrow="AGENTVTU SERVICES" title="Services" description="Airtime, data, electricity, cable TV, and internet checkouts use VTpass Sandbox. Bookings and gift cards are coming soon." />
       <div className="product-catalog-grid">
         {Object.entries(serviceOptions).map(([id, item]) => (
           <article className="product-catalog-card" key={id}>
@@ -947,6 +1112,7 @@ export default function ProductExperience({ initialPage = "chat" }) {
   const [recipient, setRecipient] = useState("");
   const [amount, setAmount] = useState(500);
   const [preferredAgentId, setPreferredAgentId] = useState("");
+  const [preferredServiceDetails, setPreferredServiceDetails] = useState({});
   const [wallet, setWallet] = useState({ status: "checking", account: "", error: "" });
   const providerRef = useRef(null);
   const listenersRef = useRef(null);
@@ -1066,6 +1232,7 @@ export default function ProductExperience({ initialPage = "chat" }) {
     setAmount(prefill.amount ?? service.plans?.[0]?.price ?? service.amounts?.[0] ?? 0);
     setRecipient(prefill.recipient || "");
     setPreferredAgentId(prefill.agentId || "");
+    setPreferredServiceDetails(prefill);
     navigate("recharge");
   };
 
@@ -1160,6 +1327,7 @@ export default function ProductExperience({ initialPage = "chat" }) {
               onConnect={connectWallet}
               navigate={navigate}
               preferredAgentId={preferredAgentId}
+              preferredServiceDetails={preferredServiceDetails}
             />
           )}
           {activePage === "agents" && (

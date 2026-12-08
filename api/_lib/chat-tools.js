@@ -5,6 +5,7 @@ import { HttpError } from "../_shared.js";
 import { ensureChatOwnedAgents } from "./chat-agent-catalog.js";
 import { getIdentityStore } from "./identity-store.js";
 import { SERVICE_CAPABILITY_MAP, SERVICE_PROVIDERS } from "./vtu-catalog.js";
+import { getVtpassVariations, prepareVtpassCheckout, verifyVtpassCustomer } from "./vtpass-client.js";
 
 const TESTNET_GRPC_URL = "https://grpc.testnet.concordium.com";
 const TESTNET_GRPC_PORT = 20000;
@@ -58,6 +59,40 @@ export const CHAT_TOOL_DEFINITIONS = [
   {
     type: "function",
     function: {
+      name: "get_service_catalog",
+      description: "Read current VTpass Sandbox data bundles, cable bouquets, or internet plans with their actual variation codes and prices. Always use these returned options instead of inventing plans or prices.",
+      parameters: {
+        type: "object",
+        properties: {
+          serviceId: { type: "string", enum: ["data", "cable", "internet"] },
+          provider: { type: "string", minLength: 1, maxLength: 40 },
+        },
+        required: ["serviceId", "provider"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "verify_service_recipient",
+      description: "Verify an electricity meter, cable smartcard, or Smile email directly with VTpass Sandbox before preparing a payment draft. Returns the verified customer or available Smile accounts; do not guess these results.",
+      parameters: {
+        type: "object",
+        properties: {
+          serviceId: { type: "string", enum: ["electricity", "cable", "internet"] },
+          provider: { type: "string", minLength: 1, maxLength: 40 },
+          recipient: { type: "string", minLength: 3, maxLength: 100 },
+          meterType: { type: "string", enum: ["prepaid", "postpaid"] },
+        },
+        required: ["serviceId", "provider", "recipient"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "verify_registry_badge",
       description: "Check a public CIS-2 badge on the Concordium Testnet Agent Registry.",
       parameters: {
@@ -72,15 +107,19 @@ export const CHAT_TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "prepare_commerce_action",
-      description: "Prepare an airtime checkout draft for MTN, Airtel, Glo, or 9mobile using the signed-in user's selected agent. If the user names an agent, pass its exact listed name or id in agentId; otherwise use the selected agent. Only ACTIVE registered agents with the airtime capability are eligible. This tool never creates an order, charges funds, or fulfills a purchase. Ask for the exact provider, recipient, and amount in Nigerian naira before preparing a draft.",
+      description: "Prepare a real VTpass Sandbox airtime, data, electricity, cable TV, or internet checkout draft using the signed-in user's selected agent. For data, cable, and internet, first call get_service_catalog and ask the user to choose one returned plan; pass its exact variationCode and amountNgn. For electricity include meterType and contactPhone. For cable include contactPhone. For Smile internet include the accountId returned by verification and a contactPhone. Only ACTIVE registered agents with the correct capability are eligible. This never creates an order, charges funds, or fulfills a purchase.",
       parameters: {
         type: "object",
         properties: {
           serviceId: { type: "string", enum: Object.keys(SERVICE_CAPABILITY_MAP) },
           agentId: { type: "string", minLength: 1, maxLength: 120 },
           provider: { type: "string", minLength: 1, maxLength: 40 },
-          recipient: { type: "string", minLength: 3, maxLength: 40 },
+          recipient: { type: "string", minLength: 3, maxLength: 100 },
           amountNgn: { type: "integer", minimum: 50, maximum: 50000 },
+          variationCode: { type: "string", minLength: 1, maxLength: 80 },
+          meterType: { type: "string", enum: ["prepaid", "postpaid"] },
+          contactPhone: { type: "string", minLength: 10, maxLength: 14 },
+          accountId: { type: "string", minLength: 3, maxLength: 40 },
         },
         required: ["serviceId", "provider", "recipient", "amountNgn"],
         additionalProperties: false,
@@ -202,6 +241,34 @@ export async function executeChatTool({
       })),
     };
   }
+  if (name === "get_service_catalog") {
+    if (!SERVICE_PROVIDERS[args.serviceId]?.includes(args.provider)) {
+      throw new HttpError(400, "CHAT_SERVICE_UNAVAILABLE", "Choose a connected provider for data, cable TV, or internet.");
+    }
+    return { serviceId: args.serviceId, provider: args.provider, ...(await getVtpassVariations({ serviceId: args.serviceId, provider: args.provider })) };
+  }
+  if (name === "verify_service_recipient") {
+    const isSupportedVerify = args.serviceId === "electricity"
+      || args.serviceId === "cable"
+      || (args.serviceId === "internet" && args.provider === "Smile");
+    if (!isSupportedVerify || !SERVICE_PROVIDERS[args.serviceId]?.includes(args.provider)) {
+      throw new HttpError(400, "CHAT_VERIFICATION_UNAVAILABLE", "That service does not have a VTpass recipient verification step.");
+    }
+    const verified = await verifyVtpassCustomer({
+      serviceId: args.serviceId,
+      provider: args.provider,
+      recipient: args.recipient,
+      meterType: args.meterType,
+    });
+    return {
+      customerName: verified.customerName,
+      address: verified.address,
+      meterType: verified.meterType,
+      minPurchaseAmount: verified.minPurchaseAmount,
+      canVend: verified.canVend,
+      accounts: verified.accounts,
+    };
+  }
   if (name === "verify_registry_badge") {
     if (typeof args.tokenAddress !== "string") {
       throw new HttpError(400, "CHAT_BADGE_ADDRESS_REQUIRED", "Provide a CIS-2 badge token address.");
@@ -238,12 +305,12 @@ export async function executeChatTool({
     const serviceId = args.serviceId;
     const capability = SERVICE_CAPABILITY_MAP[serviceId];
     if (!capability || !SERVICE_PROVIDERS[serviceId]?.includes(args.provider)) {
-      throw new HttpError(400, "CHAT_SERVICE_UNAVAILABLE", "Only MTN, Airtel, Glo, or 9mobile airtime currently has a connected VTpass flow. Other products are not available in Chat yet.");
+      throw new HttpError(400, "CHAT_SERVICE_UNAVAILABLE", "Choose a provider with a connected VTpass Sandbox flow.");
     }
     if (
       typeof args.recipient !== "string" ||
       args.recipient.trim().length < 3 ||
-      args.recipient.trim().length > 40
+      args.recipient.trim().length > 100
     ) {
       throw new HttpError(400, "CHAT_RECIPIENT_INVALID", "Provide a valid recipient before preparing a draft.");
     }
@@ -259,6 +326,20 @@ export async function executeChatTool({
     if (amountNgn > maxAmountNgn) {
       throw new HttpError(403, "CHAT_SPENDING_LIMIT_EXCEEDED", `That amount exceeds the agent's ₦${maxAmountNgn} spending limit.`);
     }
+
+    const serviceDetails = await prepareVtpassCheckout({
+      serviceId,
+      provider: args.provider,
+      recipient: args.recipient.trim(),
+      amountNgn,
+      serviceDetails: {
+        variationCode: args.variationCode,
+        meterType: args.meterType,
+        contactPhone: args.contactPhone,
+        accountId: args.accountId,
+        subscriptionType: "change",
+      },
+    });
 
     const registry = await lookupRegistry(agent.concordium_registry_token);
     if (
@@ -278,6 +359,7 @@ export async function executeChatTool({
         provider: args.provider,
         recipient: args.recipient.trim(),
         amountNgn,
+        serviceDetails,
         agentId: agent.id,
         agentName: agent.name,
         requiresUserApproval: true,

@@ -663,6 +663,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
         provider: actionDraft.provider,
         recipient: actionDraft.recipient,
         amountNgn: actionDraft.amountNgn,
+        serviceDetails: actionDraft.serviceDetails || {},
       };
       const response = await fetch("/api/vtu-purchase", {
         method: "POST",
@@ -867,11 +868,11 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                     {agents.map((agent) => {
                       const eligible = agent.verificationStatus === "ACTIVE"
                         && agent.hasBadge
-                        && agent.allowedCapabilities?.includes("airtime_recharge");
+                        && ["airtime_recharge", "bill_payments"].some((capability) => agent.allowedCapabilities?.includes(capability));
                       const status = eligible
-                        ? "Airtime ready"
+                        ? "Services ready"
                         : agent.verificationStatus === "ACTIVE" && agent.hasBadge
-                          ? "Airtime not enabled"
+                          ? "Services not enabled"
                           : String(agent.verificationStatus || "Setup required").replaceAll("_", " ").toLocaleLowerCase();
                       return (
                         <option key={agent.id} value={agent.id} disabled={!eligible}>
@@ -1140,6 +1141,11 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                               <div><dt>Recipient</dt><dd>{actionDraft.recipient}</dd></div>
                               <div><dt>NGN quote</dt><dd><span className="agent-chat-currency-amount"><img src={CNGN_LOGO} alt="" />₦{new Intl.NumberFormat("en-NG").format(actionDraft.amountNgn)}</span></dd></div>
                               <div><dt>Agent</dt><dd>{actionDraft.agentName}</dd></div>
+                              {actionDraft.serviceDetails?.variationName && <div><dt>Plan</dt><dd>{actionDraft.serviceDetails.variationName}</dd></div>}
+                              {actionDraft.serviceDetails?.meterType && <div><dt>Meter</dt><dd>{actionDraft.serviceDetails.meterType}</dd></div>}
+                              {actionDraft.serviceDetails?.contactPhone && <div><dt>Contact phone</dt><dd>{actionDraft.serviceDetails.contactPhone}</dd></div>}
+                              {actionDraft.serviceDetails?.verification?.customerName && <div><dt>Verified customer</dt><dd>{actionDraft.serviceDetails.verification.customerName}</dd></div>}
+                              {actionDraft.serviceDetails?.accountName && <div><dt>Smile account</dt><dd>{actionDraft.serviceDetails.accountName}</dd></div>}
                               {state.quote && <div><dt>Quoted payment</dt><dd><span className="agent-chat-currency-amount"><img src={concordiumBadge} alt="" />{formatCcd(state.quote.amountMicroCcd)} CCD</span></dd></div>}
                               {state.quote && <div><dt>Pay to</dt><dd title={state.quote.payTo}><code>{shortAddress(state.quote.payTo)}</code></dd></div>}
                             </dl>
@@ -1157,6 +1163,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                 <span>{state.receipt.order?.fulfillment_status === "FULFILLED" ? "Service fulfilled" : "VTpass is still processing"}</span>
                                 {state.receipt.fulfillment?.requestId && <small>VTpass request: <code>{state.receipt.fulfillment.requestId}</code></small>}
                                 {state.receipt.fulfillment?.transactionId && <small>VTpass transaction: <code>{state.receipt.fulfillment.transactionId}</code></small>}
+                                {state.receipt.fulfillment?.purchasedCode && <small>VTpass delivery detail: <code>{state.receipt.fulfillment.purchasedCode}</code></small>}
                                 {state.receipt.settlement?.ccdExplorerUrl && (
                                   <a href={state.receipt.settlement.ccdExplorerUrl} target="_blank" rel="noreferrer">View settlement</a>
                                 )}
@@ -1193,6 +1200,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                     recipient: actionDraft.recipient,
                                     amount: actionDraft.amountNgn,
                                     agentId: actionDraft.agentId,
+                                    ...actionDraft.serviceDetails,
                                   })}
                                 >
                                   Edit details

@@ -88,9 +88,11 @@ CREATE TABLE IF NOT EXISTS concordium_vtu_orders (
   tx_hash TEXT,
   vtpass_request_id TEXT,
   vtpass_response_json JSONB,
+  service_details_json JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+ALTER TABLE concordium_vtu_orders ADD COLUMN IF NOT EXISTS service_details_json JSONB NOT NULL DEFAULT '{}'::jsonb;
 `;
 
 export function createInMemoryStore() {
@@ -312,6 +314,7 @@ export function createInMemoryStore() {
         tx_hash: order.tx_hash ?? null,
         vtpass_request_id: order.vtpass_request_id ?? null,
         vtpass_response_json: order.vtpass_response_json ?? null,
+        service_details_json: order.service_details_json ?? {},
         created_at: now,
         updated_at: now,
       };
@@ -629,8 +632,8 @@ function createPgStore(connectionString) {
       const { rows } = await pool.query(
         `INSERT INTO concordium_vtu_orders (
            id, user_id, agent_id, service_id, provider, recipient,
-           amount_ngn, amount_micro_ccd, payment_status, fulfillment_status
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           amount_ngn, amount_micro_ccd, payment_status, fulfillment_status, service_details_json
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb)
          RETURNING *`,
         [
           order.id,
@@ -643,6 +646,7 @@ function createPgStore(connectionString) {
           order.amount_micro_ccd,
           order.payment_status || "PAYMENT_REQUIRED",
           order.fulfillment_status || "PENDING",
+          JSON.stringify(order.service_details_json || {}),
         ],
       );
       return rows[0];
@@ -663,6 +667,7 @@ function createPgStore(connectionString) {
            tx_hash = $4,
            vtpass_request_id = $5,
            vtpass_response_json = $6::jsonb,
+           service_details_json = $7::jsonb,
            updated_at = NOW()
          WHERE id = $1
          RETURNING *`,
@@ -673,6 +678,7 @@ function createPgStore(connectionString) {
           patch.tx_hash !== undefined ? patch.tx_hash : existing.tx_hash,
           patch.vtpass_request_id !== undefined ? patch.vtpass_request_id : existing.vtpass_request_id,
           JSON.stringify(patch.vtpass_response_json !== undefined ? patch.vtpass_response_json : existing.vtpass_response_json),
+          JSON.stringify(patch.service_details_json !== undefined ? patch.service_details_json : existing.service_details_json || {}),
         ],
       );
       return rows[0];
