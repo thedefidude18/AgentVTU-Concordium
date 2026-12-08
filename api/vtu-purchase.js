@@ -36,7 +36,7 @@ export function createVtuPurchaseService({
     }) {
       const capability = SERVICE_CAPABILITY_MAP[serviceId];
       if (!capability) {
-        throw new HttpError(400, "INVALID_SERVICE", "Unsupported VTU service.");
+        throw new HttpError(400, "SERVICE_NOT_CONNECTED", "This service is not connected to a real VTpass fulfillment flow yet. No order or payment was created.");
       }
       if (!provider || typeof provider !== "string") {
         throw new HttpError(400, "PROVIDER_REQUIRED", "Select a service provider.");
@@ -135,7 +135,7 @@ export function createVtuPurchaseService({
       } catch (error) {
         // Concordium is already settled. Preserve the payment and record the
         // unknown fulfillment state so it is never presented as a successful vend.
-        const failedBeforeSubmission = ["VTPASS_PRODUCTION_BLOCKED", "VTPASS_CREDENTIALS_MISSING"].includes(error?.code);
+        const failedBeforeSubmission = ["VTPASS_PRODUCTION_BLOCKED", "VTPASS_CREDENTIALS_MISSING", "VTPASS_PRODUCT_UNSUPPORTED"].includes(error?.code);
         fulfillment = {
           outcome: failedBeforeSubmission ? "FAILED" : "PENDING",
           status: failedBeforeSubmission ? "VTpass request was not sent" : "fulfillment status unknown",
@@ -150,8 +150,7 @@ export function createVtuPurchaseService({
       const normalizedFulfillmentStatus = String(fulfillment.status || "").trim().toLowerCase();
       let outcome = fulfillment.outcome;
       if (!outcome) {
-        if (fulfillment.mode === "sandbox-voucher") outcome = "FULFILLED";
-        else if (fulfillment.code === "099") outcome = "PENDING";
+        if (fulfillment.code === "099") outcome = "PENDING";
         else if (fulfillment.code && fulfillment.code !== "000") outcome = "FAILED";
         else if (["delivered", "successful", "success", "completed", "transaction successful"].includes(normalizedFulfillmentStatus)) outcome = "FULFILLED";
         else outcome = "PENDING";

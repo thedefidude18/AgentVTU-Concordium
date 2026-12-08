@@ -72,7 +72,7 @@ export const CHAT_TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "prepare_commerce_action",
-      description: "Prepare an airtime, bill, or gift-card checkout draft for the signed-in user's selected agent. If the user names an agent, pass its exact listed name or id in agentId; otherwise use the selected agent. Only ACTIVE registered agents with the needed capability are eligible. This tool never creates an order, charges funds, or fulfills a purchase. Ask for the exact provider, recipient, and amount in Nigerian naira before preparing a draft.",
+      description: "Prepare an airtime checkout draft for MTN, Airtel, Glo, or 9mobile using the signed-in user's selected agent. If the user names an agent, pass its exact listed name or id in agentId; otherwise use the selected agent. Only ACTIVE registered agents with the airtime capability are eligible. This tool never creates an order, charges funds, or fulfills a purchase. Ask for the exact provider, recipient, and amount in Nigerian naira before preparing a draft.",
       parameters: {
         type: "object",
         properties: {
@@ -238,7 +238,7 @@ export async function executeChatTool({
     const serviceId = args.serviceId;
     const capability = SERVICE_CAPABILITY_MAP[serviceId];
     if (!capability || !SERVICE_PROVIDERS[serviceId]?.includes(args.provider)) {
-      throw new HttpError(400, "CHAT_SERVICE_UNAVAILABLE", "Choose a provider supported for that service.");
+      throw new HttpError(400, "CHAT_SERVICE_UNAVAILABLE", "Only MTN, Airtel, Glo, or 9mobile airtime currently has a connected VTpass flow. Other products are not available in Chat yet.");
     }
     if (
       typeof args.recipient !== "string" ||

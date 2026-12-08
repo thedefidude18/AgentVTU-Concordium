@@ -2922,6 +2922,16 @@ select {
   color: #2456db;
 }
 
+.product-service-tabs button.unavailable {
+  color: #8792a2;
+}
+
+.product-service-tabs button small {
+  color: #8d97a6;
+  font-size: 8px;
+  font-weight: 650;
+}
+
 .product-tab-icon {
   width: 23px;
   height: 23px;

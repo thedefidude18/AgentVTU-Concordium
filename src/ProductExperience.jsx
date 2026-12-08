@@ -110,6 +110,8 @@ const serviceIconById = {
   giftcard: "gift",
 };
 
+const connectedServiceIds = new Set(["airtime"]);
+
 const formatNaira = (amount) => new Intl.NumberFormat("en-NG", { maximumFractionDigits: 0 }).format(amount);
 
 function Icon({ name, size = 18 }) {
@@ -288,7 +290,7 @@ function Dashboard({ wallet, onConnect, navigate, openService }) {
                   <div>
                     <strong>{order.provider} {order.service_id}</strong>
                     <div className="leaderboard-sub">
-                      {order.recipient} · {order.payment_status}
+                      {order.recipient} · Payment {order.payment_status.toLowerCase().replaceAll("_", " ")} · Fulfillment {(order.fulfillment_status || "pending").toLowerCase().replaceAll("_", " ")}
                       {order.tx_hash && (
                         <> · <a href={`https://testnet.ccdexplorer.io/transaction/${order.tx_hash}`} target="_blank" rel="noreferrer">CCDExplorer</a></>
                       )}
@@ -511,18 +513,19 @@ function RechargeConsole({
     <>
       <div className="product-service-tabs" role="group" aria-label="Select service">
         {Object.entries(serviceOptions).map(([id, item]) => (
-          <button type="button" aria-pressed={serviceId === id} className={serviceId === id ? "active" : ""} key={id} onClick={() => { setServiceId(id); setProvider(serviceOptions[id].providers?.[0] || ""); setAmount(serviceOptions[id].plans?.[0]?.price ?? serviceOptions[id].amounts?.[0] ?? 0); setRecipient(""); }}>
+          <button type="button" aria-pressed={serviceId === id} className={(serviceId === id ? "active " : "") + (!connectedServiceIds.has(id) ? "unavailable" : "")} key={id} title={connectedServiceIds.has(id) ? `${item.label} checkout is connected to VTpass Sandbox` : `${item.label} checkout is not integrated yet`} onClick={() => { setServiceId(id); setProvider(serviceOptions[id].providers?.[0] || ""); setAmount(serviceOptions[id].plans?.[0]?.price ?? serviceOptions[id].amounts?.[0] ?? 0); setRecipient(""); }}>
             <span className={"product-tab-icon " + id}><Icon name={serviceIconById[id]} size={16} /></span>
             {item.label}
+            {!connectedServiceIds.has(id) && <small>Soon</small>}
           </button>
         ))}
       </div>
 
-      {serviceId === "bookings" ? (
+      {!connectedServiceIds.has(serviceId) ? (
         <section className="product-panel product-booking-coming-soon">
           <span className={"product-form-icon " + serviceId}><Icon name={serviceIconById[serviceId]} size={21} /></span>
-          <h2>Bookings are coming soon</h2>
-          <p>Booking checkout is not connected yet.</p>
+          <h2>{service.label} checkout is not connected yet</h2>
+          <p>There is no live provider integration for this service in AgentVTU. No payment or service request can be submitted from this page.</p>
         </section>
       ) : (
       <div className="product-recharge-layout">
@@ -676,7 +679,7 @@ function RechargeConsole({
           <article className="product-panel product-security-note">
             <span className="product-security-icon"><Icon name="shield" size={17} /></span>
             <strong>Concordium testnet mode</strong>
-            <p>This recharge form is a preview. It does not collect payment details or submit transactions.</p>
+            <p>This calls the VTpass Sandbox API. Sandbox fulfillment does not deliver production airtime; review any CCD Testnet transfer in Concordium Wallet before approving it.</p>
             <span className="product-network-caption"><img src={concordiumBadge} alt="" /> Concordium Testnet</span>
           </article>
         </aside>
@@ -689,12 +692,12 @@ function RechargeConsole({
 function ServiceCatalog({ openService }) {
   return (
     <>
-      <PageHeading eyebrow="AGENTVTU SERVICES" title="Services" description="Browse available service forms. Checkout remains paused until Concordium testnet payments are integrated." />
+      <PageHeading eyebrow="AGENTVTU SERVICES" title="Services" description="Airtime checkout is connected to VTpass Sandbox. Other products remain unavailable until their real provider flows are integrated." />
       <div className="product-catalog-grid">
         {Object.entries(serviceOptions).map(([id, item]) => (
           <article className="product-catalog-card" key={id}>
             <span className={"product-catalog-icon " + id}><Icon name={serviceIconById[id]} size={20} /></span>
-            <span className="product-catalog-status">{id === "bookings" ? "COMING SOON" : "FORM AVAILABLE · CHECKOUT PAUSED"}</span>
+            <span className="product-catalog-status">{connectedServiceIds.has(id) ? "VTpass SANDBOX CONNECTED" : "NOT CONNECTED · COMING SOON"}</span>
             <h2>{item.label}</h2>
             <p>{item.description}</p>
             <button type="button" className="product-outline-button" onClick={() => openService(id)}>Open form <Icon name="arrow" size={15} /></button>
