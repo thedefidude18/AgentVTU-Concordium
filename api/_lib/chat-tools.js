@@ -71,16 +71,34 @@ export const CHAT_TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "prepare_commerce_action",
-      description: "Prepare an airtime, bill, or gift-card checkout draft for the selected active agent. This tool never creates an order, charges funds, or fulfills a purchase. Ask for the exact provider, recipient, and amount in Nigerian naira before preparing a draft.",
+      description: "Prepare an airtime, bill, or gift-card checkout draft for the signed-in user's active agent. Use agentId only when the user explicitly names one of their agents; otherwise use the selected default active agent. This tool never creates an order, charges funds, or fulfills a purchase. Ask for the exact provider, recipient, and amount in Nigerian naira before preparing a draft.",
       parameters: {
         type: "object",
         properties: {
           serviceId: { type: "string", enum: Object.keys(SERVICE_CAPABILITY_MAP) },
+          agentId: { type: "string", minLength: 1, maxLength: 120 },
           provider: { type: "string", minLength: 1, maxLength: 40 },
           recipient: { type: "string", minLength: 3, maxLength: 40 },
           amountNgn: { type: "integer", minimum: 50, maximum: 50000 },
         },
         required: ["serviceId", "provider", "recipient", "amountNgn"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "prepare_ccd_transfer",
+      description: "Prepare a Concordium Testnet CCD transfer draft to another account or a verified active Agent Registry badge. Provide the exact Base58 account or badge address and amount in CCD. A badge address is resolved to its verified owner account. Never submits a transaction automatically.",
+      parameters: {
+        type: "object",
+        properties: {
+          toAddress: { type: "string", minLength: 16, maxLength: 64 },
+          amountCcd: { type: "number", minimum: 0.01, maximum: 1000 },
+          memo: { type: "string", maxLength: 120 },
+        },
+        required: ["toAddress", "amountCcd"],
         additionalProperties: false,
       },
     },
@@ -192,7 +210,10 @@ export async function executeChatTool({
       throw new HttpError(403, "CHAT_IDENTITY_REQUIRED", "Complete Concordium ID verification before preparing a protected commerce action.");
     }
     requireOwner(user, accountAddress);
-    const agent = await store.getAgentById(selectedAgentId);
+    const requestedAgentId = typeof args.agentId === "string" && args.agentId.trim()
+      ? args.agentId.trim()
+      : selectedAgentId;
+    const agent = await store.getAgentById(requestedAgentId);
     if (!agent || agent.user_id !== user.id) {
       throw new HttpError(404, "CHAT_AGENT_NOT_FOUND", "Choose an agent owned by the signed-in account.");
     }
@@ -248,6 +269,63 @@ export async function executeChatTool({
         requiresUserApproval: true,
       },
       note: "Draft prepared only. No order was created, and no payment or fulfillment was performed.",
+    };
+  }
+
+  if (name === "prepare_ccd_transfer") {
+    const recipientAddress = String(args.toAddress || "").trim();
+    let toAddress = recipientAddress;
+    let recipientAgent = null;
+    try {
+      AccountAddress.fromBase58(toAddress);
+    } catch {
+      if (!/^[1-9A-HJ-NP-Za-km-z]{16,64}$/.test(recipientAddress)) {
+        throw new HttpError(400, "INVALID_RECIPIENT_ADDRESS", "Provide a valid Concordium account address or active Agent Registry badge address.");
+      }
+      const registry = await lookupRegistry(recipientAddress);
+      if (
+        registry.network !== "testnet" ||
+        registry.status !== "Active" ||
+        registry.verified !== true ||
+        typeof registry.ownerAccount !== "string"
+      ) {
+        throw new HttpError(400, "RECIPIENT_AGENT_NOT_ACTIVE", "That Agent Registry badge is not verified as an active Testnet agent.");
+      }
+      toAddress = registry.ownerAccount;
+      try {
+        AccountAddress.fromBase58(toAddress);
+      } catch {
+        throw new HttpError(502, "RECIPIENT_AGENT_OWNER_INVALID", "The Registry returned an invalid owner account for that agent.");
+      }
+      recipientAgent = {
+        badgeAddress: recipientAddress,
+        verified: true,
+      };
+    }
+    if (toAddress === accountAddress) {
+      throw new HttpError(400, "CCD_SELF_TRANSFER", "Choose a recipient account that is different from your own.");
+    }
+    const amountText = String(args.amountCcd ?? "");
+    const amountParts = amountText.match(/^(0|[1-9]\d*)(?:\.(\d{1,6}))?$/);
+    if (!amountParts) {
+      throw new HttpError(400, "INVALID_CCD_AMOUNT", "Enter a CCD amount with up to six decimal places.");
+    }
+    const amountMicroCcd = Number(amountParts[1]) * 1_000_000
+      + Number((amountParts[2] || "").padEnd(6, "0"));
+    if (!Number.isSafeInteger(amountMicroCcd) || amountMicroCcd < 10_000 || amountMicroCcd > 1_000_000_000) {
+      throw new HttpError(400, "INVALID_CCD_AMOUNT", "Amount must be between 0.01 and 1000 CCD.");
+    }
+    return {
+      draft: {
+        id: crypto.randomUUID(),
+        kind: "ccd_transfer",
+        toAddress,
+        recipientAgent,
+        amountCcd: amountMicroCcd / 1_000_000,
+        amountMicroCcd,
+        requiresUserApproval: true,
+      },
+      note: "CCD transfer draft prepared only. Ask the user to review the recipient and amount in the in-chat card, then approve the transfer in Concordium Wallet. No transaction has been submitted.",
     };
   }
 

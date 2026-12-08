@@ -46,24 +46,28 @@ Use **Connect Concordium Wallet** to authorize the Concordium Wallet for Web bro
 
 This authorizes account access in the browser only. The agent onboarding flow separately requests a Concordium ID presentation and verifies the returned proof server-side. Wallet connection by itself does not prove a Concordium ID attribute.
 
-## Agentic Chat and OpenRouter
+## Chat and OpenAI
 
-The **Agentic Chat** page is available at `/Chat` and in the platform menu. Chat sign-in requires a Concordium Testnet wallet to sign a short-lived, origin-bound challenge. The server issues an HttpOnly session cookie; wallet connection alone does not authenticate Chat.
+The **Chat** page is available at `/Chat` and is the default landing page. Chat sign-in requires a Concordium Testnet wallet to sign a short-lived, origin-bound challenge. The server issues an HttpOnly session cookie; wallet connection alone does not authenticate Chat.
 
-Configure these server-side environment variables in Vercel:
+Configure these server-side environment variables locally or in Vercel:
 
-- `OPENROUTER_API_KEY` — required; keep the key on the server and never expose it through a `VITE_` variable.
-- `DATABASE_URL` — use the existing PostgreSQL database for persistent wallet sessions, challenges, and request limits. The in-memory store is intended for local tests, not reliable serverless authentication.
+- `OPENAI_API_KEY` — required; keep the key on the server and never expose it through a `VITE_` variable.
+- `OPENAI_CHAT_MODEL` — optional; defaults to `gpt-4o-mini` when available.
+- `OPENAI_CHAT_MODELS` — optional comma-separated allowlist of enabled chat models.
+- `DATABASE_URL` — use the existing PostgreSQL database for persistent wallet sessions, challenges, request limits, and account-scoped Chat history. The in-memory store is intended for local tests, not reliable serverless persistence.
 
-The server automatically selects a free model from OpenRouter's tool-capable model list, preferring the largest context window. The chat page discloses that messages and relevant tool results are processed by OpenRouter. Available tools read the signed-in owner's identity status, agents, Testnet balance, and recent order statuses, or verify a public badge. Commerce requests can only prepare a checkout draft after identity, ownership, active badge, capability, spending limit, and Registry card checks. A draft does not create an order or move funds; the owner must review the details in the existing checkout and approve the Concordium Wallet prompt.
+The server reads OpenAI's model catalog, offers supported GPT chat models in the composer, and defaults to GPT-4o mini when available. Chat messages and relevant tool results are processed by OpenAI. Saved conversations are stored in PostgreSQL and scoped to the signed-in Concordium wallet account. Available tools read the signed-in owner's identity status, agents, live Testnet CCD balance, and recent order statuses, or verify a public badge.
 
-The Chat integration does not provide agent creation, swaps, transfers, sponsored transactions, gift-card quotations, or autonomous payment/fulfillment. Local `npm run dev` starts Vite's frontend only; the `/api` endpoints require the project's serverless runtime.
+Chat responses can include live CCD balance and recent order widgets. Commerce requests prepare a draft only after identity, ownership, active badge, capability, spending-limit, and Registry-card checks. Checkout and CCD transfer drafts appear in the conversation for review; payment still waits for the owner to approve the exact Concordium Wallet transaction. The in-chat checkout widget first obtains a live CCD quote, then waits for approval before server settlement and VTpass sandbox fulfillment. CCD transfers can target a Concordium account or a verified active Agent Registry badge; a badge transfer is sent to the badge owner's account, not the badge contract. The assistant never submits a transfer or purchase based on model output alone.
+
+Local `npm run dev` starts Vite with the project's `/api` handlers. Chat model access needs `OPENAI_API_KEY`; persistent wallet sessions, request limits, and chat history need `DATABASE_URL`.
 
 ## Payments and remaining integrations
 
-The Recharge checkout has a Concordium Testnet x402 payment path and a VTpass sandbox fulfillment adapter. Agentic Chat does not invoke that flow automatically; it only hands a draft to Recharge for the owner to review and submit. Token swaps, sponsored transactions, and autonomous agent-to-agent settlement are not connected.
+The Services checkout has a Concordium Testnet x402 payment path and a VTpass sandbox fulfillment adapter, also available from the in-chat review widget. CCD transfers and x402 purchases require an explicit wallet approval. Token swaps, sponsored transactions, and autonomous payments are not connected.
 
-The workspace also includes a dashboard, service catalog, recharge forms, and profile/verification surfaces. No purchase is made from the Chat page itself.
+The workspace also includes a service catalog, purchase forms, and profile/verification surfaces.
 
 ## Checks
 

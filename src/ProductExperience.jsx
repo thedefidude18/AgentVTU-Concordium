@@ -11,14 +11,26 @@ const ChatPage = lazy(() => import("./ChatPage.jsx"));
 const WALLET_SETUP_URL = "https://docs.concordium.com/en/mainnet/docs/browser-wallet/setup-browser-wallet.html";
 
 const navigation = [
-  { id: "overview", label: "Overview", icon: "grid" },
-  { id: "chat", label: "Agentic Chat", icon: "chat" },
-  { id: "recharge", label: "Recharge", icon: "phone" },
+  { id: "chat", label: "Chat", icon: "chat" },
+  { id: "recharge", label: "Services", icon: "phone" },
   { id: "agents", label: "Agents", icon: "award" },
   { id: "create-agent", label: "Create Agent", icon: "plus" },
   { id: "registry", label: "Agent Registry", icon: "shield" },
   { id: "profile", label: "Profile", icon: "user" },
 ];
+
+const experiencePagesByPath = {
+  "/chat": "chat",
+  "/services": "recharge",
+  "/agents": "agents",
+  "/create-agent": "create-agent",
+  "/registry": "registry",
+  "/profile": "profile",
+};
+
+export function getExperiencePageFromPath(pathname = window.location.pathname) {
+  return experiencePagesByPath[pathname.toLowerCase()] || "chat";
+}
 
 const serviceOptions = {
   airtime: {
@@ -54,14 +66,9 @@ const serviceOptions = {
     recipientPlaceholder: "Enter meter number",
     amounts: [500, 1000, 2000, 5000, 10000],
   },
-  betting: {
-    label: "Betting",
-    description: "Fund a betting wallet",
-    providerLabel: "Betting platform",
-    providers: ["Bet9ja", "SportyBet", "BetKing", "1xBet"],
-    recipientLabel: "Account ID",
-    recipientPlaceholder: "Enter account ID",
-    amounts: [500, 1000, 2000, 5000, 10000],
+  bookings: {
+    label: "Bookings",
+    description: "Booking services will be available here soon.",
   },
   cable: {
     label: "Cable TV",
@@ -92,12 +99,29 @@ const serviceOptions = {
   },
 };
 
+const serviceIconById = {
+  airtime: "phone",
+  data: "signal",
+  electricity: "bolt",
+  bookings: "calendar",
+  cable: "tv",
+  internet: "globe",
+  giftcard: "gift",
+};
+
 const formatNaira = (amount) => new Intl.NumberFormat("en-NG", { maximumFractionDigits: 0 }).format(amount);
 
 function Icon({ name, size = 18 }) {
   const paths = {
     grid: <><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></>,
     phone: <><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M10 18.5h4" /></>,
+    signal: <><path d="M3 20h18" /><path d="M5 20v-4M10 20v-8M15 20V8M20 20V4" /></>,
+    bolt: <path d="m13 2-9 12h7l-1 8 10-13h-7l1-7Z" />,
+    dice: <><rect x="3" y="3" width="18" height="18" rx="4" /><circle cx="8" cy="8" r=".8" /><circle cx="16" cy="8" r=".8" /><circle cx="12" cy="12" r=".8" /><circle cx="8" cy="16" r=".8" /><circle cx="16" cy="16" r=".8" /></>,
+    calendar: <><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M16 2v4M8 2v4M3 10h18M8 14h3M8 17h8" /></>,
+    tv: <><rect x="3" y="6" width="18" height="13" rx="2" /><path d="m8 2 4 4 4-4M12 19v3M8 22h8" /></>,
+    globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18M12 3a15 15 0 0 0 0 18" /></>,
+    gift: <><rect x="3" y="9" width="18" height="12" rx="1" /><path d="M12 9v12M3 13h18M12 9H8.5a2.5 2.5 0 1 1 2.5-2.5V9ZM12 9h3.5A2.5 2.5 0 1 0 13 6.5V9Z" /></>,
     layers: <><path d="m12 3 9 5-9 5-9-5 9-5Z" /><path d="m3 12 9 5 9-5M3 16l9 5 9-5" /></>,
     shield: <><path d="M12 3 20 6v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6z" /><path d="m9 12 2 2 4-4" /></>,
     chat: <><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6a7.5 7.5 0 1 1 17-3.5Z" /><path d="M8 11h8M8 14h5" /></>,
@@ -218,12 +242,12 @@ function Dashboard({ wallet, onConnect, navigate, openService }) {
 
       <section className="bento-service-card" aria-label="Services">
         <div className="bento-service-grid">
-          {["airtime", "data", "electricity", "giftcard", "betting", "cable", "internet"].map((id) => {
+          {["airtime", "data", "electricity", "giftcard", "bookings", "cable", "internet"].map((id) => {
             const service = serviceOptions[id];
             return (
               <button key={id} type="button" className="bento-service-item" onClick={() => openService(id)}>
                 <span className="bento-service-circle">
-                  <Icon name={id === "airtime" ? "phone" : id === "electricity" ? "shield" : "layers"} size={18} />
+                  <Icon name={serviceIconById[id]} size={18} />
                 </span>
                 <span>{service.label}</span>
               </button>
@@ -457,17 +481,24 @@ function RechargeConsole({
     <>
       <div className="product-service-tabs" role="group" aria-label="Select service">
         {Object.entries(serviceOptions).map(([id, item]) => (
-          <button type="button" aria-pressed={serviceId === id} className={serviceId === id ? "active" : ""} key={id} onClick={() => { setServiceId(id); setProvider(serviceOptions[id].providers[0]); setAmount(serviceOptions[id].plans?.[0]?.price ?? serviceOptions[id].amounts[0]); setRecipient(""); }}>
-            <span className="product-tab-icon"><Icon name={id === "airtime" ? "phone" : id === "electricity" ? "shield" : "layers"} size={16} /></span>
+          <button type="button" aria-pressed={serviceId === id} className={serviceId === id ? "active" : ""} key={id} onClick={() => { setServiceId(id); setProvider(serviceOptions[id].providers?.[0] || ""); setAmount(serviceOptions[id].plans?.[0]?.price ?? serviceOptions[id].amounts?.[0] ?? 0); setRecipient(""); }}>
+            <span className={"product-tab-icon " + id}><Icon name={serviceIconById[id]} size={16} /></span>
             {item.label}
           </button>
         ))}
       </div>
 
+      {serviceId === "bookings" ? (
+        <section className="product-panel product-booking-coming-soon">
+          <span className={"product-form-icon " + serviceId}><Icon name={serviceIconById[serviceId]} size={21} /></span>
+          <h2>Bookings are coming soon</h2>
+          <p>Booking checkout is not connected yet.</p>
+        </section>
+      ) : (
       <div className="product-recharge-layout">
         <section className="product-panel product-recharge-panel">
           <div className="product-form-heading">
-            <span className="product-form-icon"><Icon name={serviceId === "airtime" ? "phone" : serviceId === "electricity" ? "shield" : "layers"} size={20} /></span>
+            <span className={"product-form-icon " + serviceId}><Icon name={serviceIconById[serviceId]} size={20} /></span>
             <div><h2>{service.label}</h2><p>{service.description}</p></div>
           </div>
 
@@ -581,6 +612,7 @@ function RechargeConsole({
           </article>
         </aside>
       </div>
+      )}
     </>
   );
 }
@@ -592,8 +624,8 @@ function ServiceCatalog({ openService }) {
       <div className="product-catalog-grid">
         {Object.entries(serviceOptions).map(([id, item]) => (
           <article className="product-catalog-card" key={id}>
-            <span className={`product-catalog-icon ${id}`}><Icon name={id === "airtime" ? "phone" : id === "electricity" ? "shield" : "layers"} size={20} /></span>
-            <span className="product-catalog-status">FORM AVAILABLE · CHECKOUT PAUSED</span>
+            <span className={"product-catalog-icon " + id}><Icon name={serviceIconById[id]} size={20} /></span>
+            <span className="product-catalog-status">{id === "bookings" ? "COMING SOON" : "FORM AVAILABLE · CHECKOUT PAUSED"}</span>
             <h2>{item.label}</h2>
             <p>{item.description}</p>
             <button type="button" className="product-outline-button" onClick={() => openService(id)}>Open form <Icon name="arrow" size={15} /></button>
@@ -645,6 +677,7 @@ function Profile({ wallet, onConnect, onNavigate }) {
     try {
       window.localStorage.setItem("agentvtu.profileName", clean);
     } catch {}
+    window.dispatchEvent(new Event("agentvtu:profile-name-updated"));
     setEditing(false);
   };
 
@@ -832,7 +865,7 @@ function Profile({ wallet, onConnect, onNavigate }) {
   );
 }
 
-export default function ProductExperience({ initialPage = "overview" }) {
+export default function ProductExperience({ initialPage = "chat" }) {
   const [activePage, setActivePage] = useState(initialPage);
   const [serviceId, setServiceId] = useState("airtime");
   const [provider, setProvider] = useState(serviceOptions.airtime.providers[0]);
@@ -842,11 +875,16 @@ export default function ProductExperience({ initialPage = "overview" }) {
   const [wallet, setWallet] = useState({ status: "checking", account: "", error: "" });
   const providerRef = useRef(null);
   const listenersRef = useRef(null);
-  const pageTitle = navigation.find((item) => item.id === activePage)?.label || "Overview";
+  const activePageRef = useRef(initialPage);
+  const previousPageRef = useRef("");
+  const pageTitle = navigation.find((item) => item.id === activePage)?.label || "Chat";
 
   useEffect(() => {
     const handlePopState = () => {
-      setActivePage(window.location.pathname.toLowerCase() === "/chat" ? "chat" : "overview");
+      const nextPage = getExperiencePageFromPath();
+      if (activePageRef.current !== nextPage) previousPageRef.current = activePageRef.current;
+      activePageRef.current = nextPage;
+      setActivePage(nextPage);
     };
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
@@ -919,33 +957,77 @@ export default function ProductExperience({ initialPage = "overview" }) {
   };
 
   const navigate = (page) => {
+    if (activePageRef.current !== page) {
+      previousPageRef.current = activePageRef.current;
+      activePageRef.current = page;
+    }
     setActivePage(page);
-    const nextPath = page === "chat" ? "/Chat" : "/";
+    const nextPath = {
+      chat: "/Chat",
+      recharge: "/Services",
+      agents: "/Agents",
+      "create-agent": "/Create-Agent",
+      registry: "/Registry",
+      profile: "/Profile",
+    }[page] || "/Chat";
     if (window.location.pathname !== nextPath) {
       window.history.pushState({ page }, "", nextPath);
     }
   };
+  const goBackFromChat = () => {
+    const previousPage = previousPageRef.current;
+    if (previousPage && previousPage !== "chat") {
+      previousPageRef.current = "";
+      navigate(previousPage);
+      previousPageRef.current = "";
+      return;
+    }
+    navigate("recharge");
+  };
   const openService = (id, prefill = {}) => {
     const service = serviceOptions[id] || serviceOptions.airtime;
     setServiceId(serviceOptions[id] ? id : "airtime");
-    setProvider(service.providers.includes(prefill.provider) ? prefill.provider : service.providers[0]);
-    setAmount(prefill.amount ?? service.plans?.[0]?.price ?? service.amounts[0]);
+    setProvider(service.providers?.includes(prefill.provider) ? prefill.provider : service.providers?.[0] || "");
+    setAmount(prefill.amount ?? service.plans?.[0]?.price ?? service.amounts?.[0] ?? 0);
     setRecipient(prefill.recipient || "");
     setPreferredAgentId(prefill.agentId || "");
-    setActivePage("recharge");
+    navigate("recharge");
   };
 
   return (
     <div className="product-app">
       <aside className="product-sidebar">
-        <button type="button" className="product-brand" onClick={() => navigate("overview")} aria-label="AgentVTU overview">
-          <img src="/assets/agentvtu-logo.jpg" alt="AgentVTU logo" style={{ borderRadius: "10px", objectFit: "cover" }} />
-          <span><strong>AgentVTU</strong><small>Buy Airtime. Data. More.</small></span>
-        </button>
+        <div className="product-sidebar-head">
+          <button type="button" className="product-brand" onClick={() => navigate("chat")} aria-label="AgentVTU Chat">
+            <img src="/assets/agentvtu-logo.jpg" alt="AgentVTU logo" style={{ borderRadius: "10px", objectFit: "cover" }} />
+            <span><strong>AgentVTU</strong><small>Airtime. Data. Bookings.</small></span>
+          </button>
+          <nav className="product-mobile-header-actions" aria-label="Profile and registry">
+            {navigation.filter((item) => item.id === "registry" || item.id === "profile").map((item) => (
+              <button
+                type="button"
+                key={item.id}
+                className={activePage === item.id ? "active" : ""}
+                aria-label={item.label}
+                aria-current={activePage === item.id ? "page" : undefined}
+                title={item.label}
+                onClick={() => navigate(item.id)}
+              >
+                <Icon name={item.icon} size={18} />
+              </button>
+            ))}
+          </nav>
+        </div>
         <div className="product-nav-heading">WORKSPACE</div>
         <nav className="product-navigation" aria-label="Main navigation">
           {navigation.map((item) => (
-            <button type="button" key={item.id} className={activePage === item.id ? "active" : ""} aria-current={activePage === item.id ? "page" : undefined} onClick={() => navigate(item.id)}>
+              <button
+                type="button"
+                key={item.id}
+                className={(activePage === item.id ? "active" : "") + (item.id === "registry" || item.id === "profile" ? " product-navigation-secondary" : "")}
+                aria-current={activePage === item.id ? "page" : undefined}
+                onClick={() => navigate(item.id)}
+              >
               <Icon name={item.icon} size={18} /><span>{item.label}</span>
               {item.id === "registry" && <span className="product-nav-live" />}
             </button>
@@ -966,13 +1048,15 @@ export default function ProductExperience({ initialPage = "overview" }) {
           </div>
         </header>
 
-        <nav className="product-mobile-nav" aria-label="Mobile navigation">
-          {navigation.map((item) => (
-            <button type="button" key={item.id} className={activePage === item.id ? "active" : ""} aria-label={item.label} aria-current={activePage === item.id ? "page" : undefined} onClick={() => navigate(item.id)}>
-              <Icon name={item.icon} size={18} /><span>{item.id === "registry" ? "Registry" : item.label}</span>
-            </button>
-          ))}
-        </nav>
+        {activePage !== "chat" && (
+          <nav className="product-mobile-nav" aria-label="Mobile navigation">
+            {navigation.filter((item) => item.id !== "registry" && item.id !== "profile").map((item) => (
+              <button type="button" key={item.id} className={activePage === item.id ? "active" : ""} aria-label={item.label} aria-current={activePage === item.id ? "page" : undefined} onClick={() => navigate(item.id)}>
+                <Icon name={item.icon} size={18} /><span>{item.id === "registry" ? "Registry" : item.label}</span>
+              </button>
+            ))}
+          </nav>
+        )}
 
         <main className={`product-content${activePage === "chat" ? " product-content-chat" : ""}`}>
           {wallet.error && (
@@ -981,10 +1065,9 @@ export default function ProductExperience({ initialPage = "overview" }) {
               {wallet.status === "unavailable" && <a href={WALLET_SETUP_URL} target="_blank" rel="noreferrer">Setup guide</a>}
             </div>
           )}
-          {activePage === "overview" && <Dashboard wallet={wallet} onConnect={connectWallet} navigate={navigate} openService={openService} />}
           {activePage === "chat" && (
-            <Suspense fallback={<div className="product-wallet-alert" role="status">Loading Agentic Chat…</div>}>
-              <ChatPage wallet={wallet} providerRef={providerRef} onNavigate={navigate} onOpenService={openService} />
+            <Suspense fallback={<div className="product-wallet-alert" role="status">Loading Chat…</div>}>
+              <ChatPage wallet={wallet} providerRef={providerRef} onNavigate={navigate} onBack={goBackFromChat} onOpenService={openService} />
             </Suspense>
           )}
           {activePage === "recharge" && (

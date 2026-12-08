@@ -1,5 +1,5 @@
 import React, { Suspense } from "react";
-import ProductExperience from "./ProductExperience.jsx";
+import ProductExperience, { getExperiencePageFromPath } from "./ProductExperience.jsx";
 
 const AgentRegistryUpdate = React.lazy(() => import("./AgentRegistryUpdate.jsx"));
 const AgentCardAnchor = React.lazy(() => import("./AgentCardAnchor.jsx"));
@@ -21,5 +21,5 @@ export default function App() {
       </Suspense>
     );
   }
-  return <ProductExperience initialPage={window.location.pathname.toLowerCase() === "/chat" ? "chat" : "overview"} />;
+  return <ProductExperience initialPage={getExperiencePageFromPath()} />;
 }

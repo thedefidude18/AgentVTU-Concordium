@@ -50,8 +50,8 @@ test("agent chat uses server-owned tools and returns purchase requests as drafts
     messages: [{ role: "user", content: "Recharge my MTN number with 1000 naira for 08031234567." }],
     store,
     getModels: async () => [
-      { id: "provider/paid-model", name: "Paid Model", free: false, contextLength: 200000, promptPrice: 0.001, completionPrice: 0.001 },
-      { id: "provider/tool-model", name: "Best Free Tool Model", free: true, contextLength: 64000, promptPrice: 0, completionPrice: 0 },
+      { id: "gpt-4.1", name: "GPT-4.1" },
+      { id: "gpt-4o-mini", name: "GPT-4o mini" },
     ],
     complete: async ({ messages, tools, model }) => {
       callCount += 1;
@@ -86,7 +86,7 @@ test("agent chat uses server-owned tools and returns purchase requests as drafts
   });
 
   assert.equal(callCount, 2);
-  assert.deepEqual(requestedModels, ["provider/tool-model", "provider/tool-model"]);
+  assert.deepEqual(requestedModels, ["gpt-4o-mini", "gpt-4o-mini"]);
   assert.equal(result.drafts.length, 1);
   assert.equal(result.drafts[0].requiresUserApproval, true);
   assert.equal(result.drafts[0].agentId, agent.id);
@@ -119,7 +119,7 @@ test("commerce drafts enforce account ownership, active agents, and spend limits
   );
 });
 
-test("rejects malformed or oversized chat message histories before calling OpenRouter", async () => {
+test("rejects malformed or oversized chat message histories before calling OpenAI", async () => {
   let called = false;
   await assert.rejects(
     runAgentChat({

@@ -41,6 +41,16 @@ CREATE TABLE IF NOT EXISTS concordium_chat_rate_limits (
   request_count INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (account_address, window_start)
 );
+CREATE TABLE IF NOT EXISTS concordium_chat_conversations (
+  id TEXT PRIMARY KEY,
+  account_address TEXT NOT NULL,
+  title TEXT NOT NULL,
+  messages_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS concordium_chat_conversations_owner_updated_idx
+  ON concordium_chat_conversations (account_address, updated_at DESC);
 CREATE TABLE IF NOT EXISTS concordium_agents (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES concordium_users(id) ON DELETE CASCADE,
@@ -89,6 +99,7 @@ export function createInMemoryStore() {
   const chatAuthChallenges = new Map();
   const chatSessions = new Map();
   const chatRateLimits = new Map();
+  const chatConversations = new Map();
   const agents = new Map();
   const events = [];
   const orders = new Map();
@@ -190,6 +201,42 @@ export function createInMemoryStore() {
       const count = (chatRateLimits.get(key) || 0) + 1;
       chatRateLimits.set(key, count);
       return count;
+    },
+    async listChatConversations(accountAddress) {
+      return Array.from(chatConversations.values())
+        .filter((conversation) => conversation.account_address === accountAddress)
+        .sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))
+        .map((conversation) => ({
+          id: conversation.id,
+          title: conversation.title,
+          created_at: conversation.created_at,
+          updated_at: conversation.updated_at,
+          message_count: conversation.messages_json.length,
+        }));
+    },
+    async getChatConversation(id, accountAddress) {
+      const conversation = chatConversations.get(id);
+      return conversation?.account_address === accountAddress ? conversation : null;
+    },
+    async saveChatConversation({ id, accountAddress, title, messages }) {
+      const existing = chatConversations.get(id);
+      if (existing && existing.account_address !== accountAddress) return null;
+      const now = new Date().toISOString();
+      const conversation = {
+        id,
+        account_address: accountAddress,
+        title,
+        messages_json: messages,
+        created_at: existing?.created_at || now,
+        updated_at: now,
+      };
+      chatConversations.set(id, conversation);
+      return conversation;
+    },
+    async deleteChatConversation(id, accountAddress) {
+      const conversation = chatConversations.get(id);
+      if (!conversation || conversation.account_address !== accountAddress) return false;
+      return chatConversations.delete(id);
     },
     async createAgent(agent) {
       const now = new Date().toISOString();
@@ -428,6 +475,50 @@ function createPgStore(connectionString) {
         [accountAddress, windowStart],
       );
       return rows[0].request_count;
+    },
+    async listChatConversations(accountAddress) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `SELECT id, title, created_at, updated_at,
+           jsonb_array_length(messages_json)::int AS message_count
+         FROM concordium_chat_conversations
+         WHERE account_address = $1
+         ORDER BY updated_at DESC`,
+        [accountAddress],
+      );
+      return rows;
+    },
+    async getChatConversation(id, accountAddress) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `SELECT * FROM concordium_chat_conversations
+         WHERE id = $1 AND account_address = $2`,
+        [id, accountAddress],
+      );
+      return rows[0] || null;
+    },
+    async saveChatConversation({ id, accountAddress, title, messages }) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `INSERT INTO concordium_chat_conversations (id, account_address, title, messages_json)
+         VALUES ($1, $2, $3, $4::jsonb)
+         ON CONFLICT (id) DO UPDATE SET
+           title = EXCLUDED.title,
+           messages_json = EXCLUDED.messages_json,
+           updated_at = NOW()
+         WHERE concordium_chat_conversations.account_address = EXCLUDED.account_address
+         RETURNING *`,
+        [id, accountAddress, title, JSON.stringify(messages)],
+      );
+      return rows[0] || null;
+    },
+    async deleteChatConversation(id, accountAddress) {
+      await ensureSchema();
+      const { rowCount } = await pool.query(
+        "DELETE FROM concordium_chat_conversations WHERE id = $1 AND account_address = $2",
+        [id, accountAddress],
+      );
+      return rowCount > 0;
     },
     async createAgent(agent) {
       await ensureSchema();

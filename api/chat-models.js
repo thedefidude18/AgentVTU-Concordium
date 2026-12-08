@@ -1,5 +1,5 @@
 import { json, sendHttpError } from "./_shared.js";
-import { chooseOpenRouterModel, getOpenRouterModels } from "./_lib/openrouter.js";
+import { chooseOpenAIModel, getOpenAIModels, listOpenAIChatModels } from "./_lib/openai.js";
 
 export default async function handler(req, res) {
   try {
@@ -7,11 +7,12 @@ export default async function handler(req, res) {
       res.setHeader("Allow", "GET");
       return json(res, 405, { error: "Method not allowed." });
     }
-    const models = await getOpenRouterModels();
-    const modelId = chooseOpenRouterModel(models);
+    const models = await getOpenAIModels();
+    const modelId = chooseOpenAIModel(models);
     const model = models.find((availableModel) => availableModel.id === modelId);
     return json(res, 200, {
       model: { id: model.id, name: model.name },
+      models: listOpenAIChatModels(models),
     });
   } catch (error) {
     return sendHttpError(res, error);

@@ -1205,11 +1205,23 @@ code {
   color: var(--muted);
 }
 
+@keyframes chatFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 .agent-chat-shell,
 .agent-chat-main {
   background: #fff;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 16px;
+  box-shadow: none;
 }
 
 .agent-chat-sidebar {
@@ -1221,37 +1233,50 @@ code {
 .agent-chat-composer-footer button {
   background: var(--blue);
   color: #fff;
-  border-radius: 12px;
+  border-radius: 10px;
+  transition: background 0.15s ease, transform 0.12s ease;
 }
 
 .agent-chat-new:hover,
 .agent-chat-composer-footer button:hover:not(:disabled) {
   background: var(--blue-dark);
+  transform: translateY(-1px);
 }
 
 .agent-chat-bubble.user {
-  background: linear-gradient(135deg, #1948c8 0%, #2d62ff 100%);
+  background: var(--blue);
   color: #fff;
-  border-radius: 16px 16px 4px 16px;
+  border-radius: 14px 14px 4px 14px;
+  animation: chatFadeUp 0.18s ease-out;
 }
 
 .agent-chat-bubble.assistant {
-  background: #f5f8ff;
-  border: 1px solid #e1e8f5;
+  background: #f7f9fc;
+  border: 1px solid var(--line);
   color: var(--ink);
-  border-radius: 16px 16px 16px 4px;
+  border-radius: 14px 14px 14px 4px;
+  animation: chatFadeUp 0.18s ease-out;
+}
+
+.agent-chat-action-draft {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: none;
+  animation: chatFadeUp 0.2s ease-out;
 }
 
 .agent-chat-composer {
   border: 1px solid var(--line);
   border-radius: 14px;
   background: #f9fbff;
+  box-shadow: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .agent-chat-composer:focus-within {
   border-color: var(--blue);
   background: #fff;
-  box-shadow: 0 0 0 3px rgba(45, 98, 255, 0.12);
 }
 
 @media (max-width: 820px) {
@@ -2043,6 +2068,14 @@ select {
   padding: 25px 17px 17px;
   border-right: 1px solid #e6ebf4;
   background: #fff;
+}
+
+.product-sidebar-head {
+  display: contents;
+}
+
+.product-mobile-header-actions {
+  display: none;
 }
 
 .product-brand {
@@ -2863,11 +2896,77 @@ select {
   border-radius: 7px;
 }
 
+.product-tab-icon.data,
+.product-form-icon.data,
+.product-catalog-icon.data {
+  background: #e7f5ee;
+  color: #26805d;
+}
+
+.product-tab-icon.electricity,
+.product-form-icon.electricity,
+.product-catalog-icon.electricity {
+  background: #fff3df;
+  color: #b97918;
+}
+
+.product-tab-icon.bookings,
+.product-form-icon.bookings,
+.product-catalog-icon.bookings {
+  background: #f1ebfa;
+  color: #7753ae;
+}
+
+.product-tab-icon.cable,
+.product-form-icon.cable,
+.product-catalog-icon.cable {
+  background: #e9efff;
+  color: #4c63bd;
+}
+
+.product-tab-icon.internet,
+.product-form-icon.internet,
+.product-catalog-icon.internet {
+  background: #e6f5f7;
+  color: #287f8c;
+}
+
+.product-tab-icon.giftcard,
+.product-form-icon.giftcard,
+.product-catalog-icon.giftcard {
+  background: #fff0f0;
+  color: #bb5d72;
+}
+
 .product-recharge-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(250px, .65fr);
   align-items: start;
   gap: 16px;
+}
+
+.product-booking-coming-soon {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  min-height: 230px;
+  align-content: center;
+  text-align: center;
+}
+
+.product-booking-coming-soon h2,
+.product-booking-coming-soon p {
+  margin: 0;
+}
+
+.product-booking-coming-soon h2 {
+  color: #27354b;
+  font-size: 16px;
+}
+
+.product-booking-coming-soon p {
+  color: #8491a4;
+  font-size: 11px;
 }
 
 .product-recharge-panel {
@@ -3358,6 +3457,44 @@ select {
     border-bottom: 1px solid #e6ebf4;
   }
 
+  .product-sidebar-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .product-brand {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .product-mobile-header-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .product-mobile-header-actions button {
+    display: grid;
+    width: 36px;
+    height: 36px;
+    place-items: center;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #68758a;
+    cursor: pointer;
+    transition: background-color .16s ease, color .16s ease;
+  }
+
+  .product-mobile-header-actions button:hover,
+  .product-mobile-header-actions button.active {
+    background: #edf2ff;
+    color: #2456db;
+  }
+
   .product-nav-heading,
   .product-sidebar-spacer,
   .product-sidebar-network,
@@ -3387,6 +3524,10 @@ select {
   }
 
   .product-nav-live {
+    display: none;
+  }
+
+  .product-navigation button.product-navigation-secondary {
     display: none;
   }
 
