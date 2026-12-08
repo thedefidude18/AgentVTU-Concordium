@@ -6,6 +6,7 @@ import ConcordiumAgentBadge from "./ConcordiumAgentBadge.jsx";
 import ConcordiumIdentityOnboarding from "./ConcordiumIdentityOnboarding.jsx";
 import { detectConcordiumWallet } from "./concordium-wallet.js";
 import { CNGN_LOGO, MOBILE_NETWORK_BRANDS } from "./service-brands.js";
+import McpAuthorize from "./McpAuthorize.jsx";
 
 const ChatPage = lazy(() => import("./ChatPage.jsx"));
 
@@ -27,6 +28,7 @@ const experiencePagesByPath = {
   "/create-agent": "create-agent",
   "/registry": "registry",
   "/profile": "profile",
+  "/mcp-authorize": "mcp-authorize",
 };
 
 export function getExperiencePageFromPath(pathname = window.location.pathname) {
@@ -888,6 +890,7 @@ function Profile({ wallet, onConnect, onNavigate }) {
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(displayName);
   const [identityData, setIdentityData] = useState(null);
+  const [mcpEndpointCopied, setMcpEndpointCopied] = useState(false);
 
   const userId = (() => {
     try {
@@ -920,6 +923,16 @@ function Profile({ wallet, onConnect, onNavigate }) {
     } catch {}
     window.dispatchEvent(new Event("agentvtu:profile-name-updated"));
     setEditing(false);
+  };
+
+  const copyMcpEndpoint = async () => {
+    try {
+      await navigator.clipboard.writeText("https://concordiumagentvtu.vercel.app/mcp");
+      setMcpEndpointCopied(true);
+      window.setTimeout(() => setMcpEndpointCopied(false), 1800);
+    } catch {
+      setMcpEndpointCopied(false);
+    }
   };
 
   return (
@@ -996,6 +1009,20 @@ function Profile({ wallet, onConnect, onNavigate }) {
             </a>
           )}
           <p className="bento-wallet-note">Connecting only authorizes account access in this browser. It does not prove a Concordium ID or request a transaction.</p>
+        </article>
+
+        <article className="bento-panel agentvtu-mcp-profile-card" aria-labelledby="profile-mcp-heading">
+          <div className="bento-panel-head">
+            <h3 id="profile-mcp-heading">Use AgentVTU in other AI apps</h3>
+            <span className="onboarding-pill active">MCP + SKILL</span>
+          </div>
+          <p>Connect ChatGPT, Claude, Hermes, or another remote MCP client. Your Concordium Wallet login grants account-scoped access; service payments still require your wallet approval.</p>
+          <div className="agentvtu-mcp-endpoint-row">
+            <code>https://concordiumagentvtu.vercel.app/mcp</code>
+            <button type="button" className="product-outline-button" onClick={copyMcpEndpoint}>{mcpEndpointCopied ? "Copied" : "Copy URL"}</button>
+          </div>
+          <a href="https://github.com/thedefidude18/AgentVTU-Concordium/tree/main/skills/agentvtu" target="_blank" rel="noreferrer">Open the portable AgentVTU Skill</a>
+          <small>OAuth permissions: live account data, service checkout, and agent transfers. Choose the permissions your assistant needs.</small>
         </article>
 
         <article className="bento-panel">
@@ -1236,6 +1263,8 @@ export default function ProductExperience({ initialPage = "chat" }) {
     setPreferredServiceDetails(prefill);
     navigate("recharge");
   };
+
+  if (activePage === "mcp-authorize") return <McpAuthorize providerRef={providerRef} />;
 
   return (
     <div className="product-app">

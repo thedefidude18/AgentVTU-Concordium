@@ -35,6 +35,50 @@ CREATE TABLE IF NOT EXISTS concordium_chat_sessions (
   revoked_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE TABLE IF NOT EXISTS concordium_mcp_oauth_clients (
+  client_id TEXT PRIMARY KEY,
+  client_name TEXT NOT NULL,
+  redirect_uris_json JSONB NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS concordium_mcp_oauth_requests (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  client_name TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  state TEXT NOT NULL,
+  code_challenge TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  account_address TEXT,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS concordium_mcp_oauth_codes (
+  code_hash TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  account_address TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  code_challenge TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  consumed_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS concordium_mcp_oauth_tokens (
+  access_token_hash TEXT PRIMARY KEY,
+  refresh_token_hash TEXT UNIQUE NOT NULL,
+  client_id TEXT NOT NULL,
+  account_address TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  resource TEXT NOT NULL,
+  access_expires_at TIMESTAMPTZ NOT NULL,
+  refresh_expires_at TIMESTAMPTZ NOT NULL,
+  revoked_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 CREATE TABLE IF NOT EXISTS concordium_chat_rate_limits (
   account_address TEXT NOT NULL,
   window_start TIMESTAMPTZ NOT NULL,
@@ -100,6 +144,10 @@ export function createInMemoryStore() {
   const challenges = new Map();
   const chatAuthChallenges = new Map();
   const chatSessions = new Map();
+  const mcpOAuthClients = new Map();
+  const mcpOAuthRequests = new Map();
+  const mcpOAuthCodes = new Map();
+  const mcpOAuthTokens = new Map();
   const chatRateLimits = new Map();
   const chatConversations = new Map();
   const agents = new Map();
@@ -194,6 +242,64 @@ export function createInMemoryStore() {
     },
     async revokeChatSession(tokenHash) {
       const record = chatSessions.get(tokenHash);
+      if (!record || record.revoked_at) return false;
+      record.revoked_at = new Date().toISOString();
+      return true;
+    },
+    async createMcpOAuthClient(client) {
+      const record = { ...client, created_at: new Date().toISOString() };
+      mcpOAuthClients.set(record.client_id, record);
+      return record;
+    },
+    async getMcpOAuthClient(clientId) {
+      return mcpOAuthClients.get(clientId) || null;
+    },
+    async createMcpOAuthRequest(request) {
+      const record = { ...request, account_address: null, consumed_at: null, created_at: new Date().toISOString() };
+      mcpOAuthRequests.set(record.id, record);
+      return record;
+    },
+    async getMcpOAuthRequest(id) {
+      const record = mcpOAuthRequests.get(id);
+      if (!record || record.consumed_at || new Date(record.expires_at).getTime() <= Date.now()) return null;
+      return record;
+    },
+    async approveMcpOAuthRequest(id, accountAddress) {
+      const record = mcpOAuthRequests.get(id);
+      if (!record || record.consumed_at || new Date(record.expires_at).getTime() <= Date.now()) return null;
+      record.account_address = accountAddress;
+      record.consumed_at = new Date().toISOString();
+      return record;
+    },
+    async createMcpOAuthCode(code) {
+      const record = { ...code, consumed_at: null, created_at: new Date().toISOString() };
+      mcpOAuthCodes.set(record.code_hash, record);
+      return record;
+    },
+    async consumeMcpOAuthCode({ codeHash, clientId, redirectUri, codeChallenge }) {
+      const record = mcpOAuthCodes.get(codeHash);
+      if (!record || record.consumed_at || record.client_id !== clientId || record.redirect_uri !== redirectUri || record.code_challenge !== codeChallenge || new Date(record.expires_at).getTime() <= Date.now()) return null;
+      record.consumed_at = new Date().toISOString();
+      return record;
+    },
+    async createMcpOAuthToken(token) {
+      const record = { ...token, revoked_at: null, created_at: new Date().toISOString() };
+      mcpOAuthTokens.set(record.access_token_hash, record);
+      return record;
+    },
+    async getMcpOAuthTokenByAccessHash(hash) {
+      const record = mcpOAuthTokens.get(hash);
+      if (!record || record.revoked_at || new Date(record.access_expires_at).getTime() <= Date.now()) return null;
+      return record;
+    },
+    async consumeMcpOAuthTokenByRefreshHash(hash, clientId) {
+      const record = Array.from(mcpOAuthTokens.values()).find((item) => item.refresh_token_hash === hash && item.client_id === clientId);
+      if (!record || record.revoked_at || new Date(record.refresh_expires_at).getTime() <= Date.now()) return null;
+      record.revoked_at = new Date().toISOString();
+      return record;
+    },
+    async revokeMcpOAuthTokenByHash(hash) {
+      const record = mcpOAuthTokens.get(hash) || Array.from(mcpOAuthTokens.values()).find((item) => item.refresh_token_hash === hash);
       if (!record || record.revoked_at) return false;
       record.revoked_at = new Date().toISOString();
       return true;
@@ -464,6 +570,101 @@ function createPgStore(connectionString) {
         `UPDATE concordium_chat_sessions SET revoked_at = NOW()
          WHERE token_hash = $1 AND revoked_at IS NULL`,
         [tokenHash],
+      );
+      return rowCount > 0;
+    },
+    async createMcpOAuthClient(client) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `INSERT INTO concordium_mcp_oauth_clients (client_id, client_name, redirect_uris_json)
+         VALUES ($1, $2, $3::jsonb) RETURNING *`,
+        [client.client_id, client.client_name, JSON.stringify(client.redirect_uris_json)],
+      );
+      return rows[0];
+    },
+    async getMcpOAuthClient(clientId) {
+      await ensureSchema();
+      const { rows } = await pool.query("SELECT * FROM concordium_mcp_oauth_clients WHERE client_id = $1", [clientId]);
+      return rows[0] || null;
+    },
+    async createMcpOAuthRequest(request) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `INSERT INTO concordium_mcp_oauth_requests
+          (id, client_id, client_name, redirect_uri, scope, resource, state, code_challenge, expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [request.id, request.client_id, request.client_name, request.redirect_uri, request.scope, request.resource, request.state, request.code_challenge, request.expires_at],
+      );
+      return rows[0];
+    },
+    async getMcpOAuthRequest(id) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        "SELECT * FROM concordium_mcp_oauth_requests WHERE id = $1 AND consumed_at IS NULL AND expires_at > NOW()",
+        [id],
+      );
+      return rows[0] || null;
+    },
+    async approveMcpOAuthRequest(id, accountAddress) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `UPDATE concordium_mcp_oauth_requests SET account_address = $2, consumed_at = NOW()
+         WHERE id = $1 AND consumed_at IS NULL AND expires_at > NOW() RETURNING *`,
+        [id, accountAddress],
+      );
+      return rows[0] || null;
+    },
+    async createMcpOAuthCode(code) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `INSERT INTO concordium_mcp_oauth_codes
+          (code_hash, client_id, redirect_uri, account_address, scope, resource, code_challenge, expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [code.code_hash, code.client_id, code.redirect_uri, code.account_address, code.scope, code.resource, code.code_challenge, code.expires_at],
+      );
+      return rows[0];
+    },
+    async consumeMcpOAuthCode({ codeHash, clientId, redirectUri, codeChallenge }) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `UPDATE concordium_mcp_oauth_codes SET consumed_at = NOW()
+         WHERE code_hash = $1 AND client_id = $2 AND redirect_uri = $3
+           AND code_challenge = $4 AND consumed_at IS NULL AND expires_at > NOW() RETURNING *`,
+        [codeHash, clientId, redirectUri, codeChallenge],
+      );
+      return rows[0] || null;
+    },
+    async createMcpOAuthToken(token) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `INSERT INTO concordium_mcp_oauth_tokens
+          (access_token_hash, refresh_token_hash, client_id, account_address, scope, resource, access_expires_at, refresh_expires_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+        [token.access_token_hash, token.refresh_token_hash, token.client_id, token.account_address, token.scope, token.resource, token.access_expires_at, token.refresh_expires_at],
+      );
+      return rows[0];
+    },
+    async getMcpOAuthTokenByAccessHash(hash) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `SELECT * FROM concordium_mcp_oauth_tokens WHERE access_token_hash = $1
+         AND revoked_at IS NULL AND access_expires_at > NOW()`, [hash],
+      );
+      return rows[0] || null;
+    },
+    async consumeMcpOAuthTokenByRefreshHash(hash, clientId) {
+      await ensureSchema();
+      const { rows } = await pool.query(
+        `UPDATE concordium_mcp_oauth_tokens SET revoked_at = NOW()
+         WHERE refresh_token_hash = $1 AND client_id = $2 AND revoked_at IS NULL AND refresh_expires_at > NOW() RETURNING *`, [hash, clientId],
+      );
+      return rows[0] || null;
+    },
+    async revokeMcpOAuthTokenByHash(hash) {
+      await ensureSchema();
+      const { rowCount } = await pool.query(
+        `UPDATE concordium_mcp_oauth_tokens SET revoked_at = NOW()
+         WHERE (access_token_hash = $1 OR refresh_token_hash = $1) AND revoked_at IS NULL`, [hash],
       );
       return rowCount > 0;
     },

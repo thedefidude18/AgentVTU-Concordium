@@ -6,6 +6,7 @@ import chatAuthHandler from "./api/chat-auth.js";
 import chatHandler from "./api/chat.js";
 import chatHistoryHandler from "./api/chat-history.js";
 import chatModelsHandler from "./api/chat-models.js";
+import mcpHandler from "./api/mcp.js";
 import concordiumBadgeHandler from "./api/concordium-badge.js";
 import identityHandler from "./api/identity.js";
 import sponsorHandler from "./api/sponsor.js";
@@ -23,6 +24,27 @@ export default defineConfig(({ mode }) => {
     plugins: [{
       name: "concordium-agent-registry-api",
       configureServer(server) {
+        const mcpRoutes = new Map([
+          ["/.well-known/oauth-protected-resource", "resource-metadata"],
+          ["/.well-known/oauth-authorization-server", "authorization-metadata"],
+          ["/oauth/register", "register"],
+          ["/oauth/authorize", "authorize"],
+          ["/oauth/token", "token"],
+          ["/oauth/revoke", "revoke"],
+        ]);
+        server.middlewares.use((req, res, next) => {
+          const url = new URL(req.url || "/", "http://localhost");
+          const route = mcpRoutes.get(url.pathname);
+          if (url.pathname !== "/api/mcp" && url.pathname !== "/mcp" && !route) return next();
+          if (route) {
+            const query = new URLSearchParams(url.searchParams);
+            query.set("route", route);
+            req.url = `/api/mcp?${query.toString()}`;
+          } else if (url.pathname === "/mcp") {
+            req.url = `/api/mcp${url.search}`;
+          }
+          mcpHandler(req, res).catch(next);
+        });
         server.middlewares.use("/api/concordium-badge", (req, res, next) => {
           concordiumBadgeHandler(req, res).catch(next);
         });

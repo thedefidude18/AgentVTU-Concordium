@@ -31,14 +31,15 @@ The wallet step never submits `CIS-8004.register`, transfers ownership, or pays 
 
 This flow follows Concordium's [developer resources](https://www.concordium.com/build/developer), [AI agent technology overview](https://www.concordium.com/build/ai-agent-technology), [CIS-8004 specification](https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/cis-8004.html), [Agent Card format](https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/agent-card.html), and [Concordium badge extension](https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html). The implementation uses the official [Concordium Agent Registry MCP](https://agent-registry-mcp.concordium.com/mcp); the card's canonical JSON bytes, not a locally reformatted object, are served so the anchored SHA-256 matches.
 
-## Agent Registry MCP server
+## AgentVTU MCP and Skill
 
-The public MCP endpoint is `https://concordiumagentvtu.vercel.app/api/mcp`. It uses the official Concordium testnet Registry and exposes two read-only tools:
+The remote Streamable HTTP MCP server is `https://concordiumagentvtu.vercel.app/mcp`. It exposes public Testnet Registry verification and service catalog tools, plus OAuth-protected tools for a connected owner's Concordium ID status, agents, live CCD balance, recent orders, verified activity, service checkout, and agent-to-agent CCD transfers.
 
-- `verify_agent_badge` checks one CIS-2 agent badge.
-- `verify_account_agents` checks all agent badges associated with an owner account.
+Private tools use OAuth authorization code with PKCE and dynamic client registration. Users sign in through the Concordium Wallet consent page and grant `vtu:read`, `vtu:checkout`, and/or `vtu:transfer`. Production OAuth tokens and activity require the existing PostgreSQL `DATABASE_URL`.
 
-The MCP endpoint does not connect to a wallet or sign, submit, or modify transactions. MCP clients that support Streamable HTTP can connect to the endpoint directly. The separate onboarding card anchor page uses the official Registry builder and requests wallet approval only for the explicit `CIS-8004.setAgentURI` operation.
+Checkout tools prepare real VTpass Sandbox orders and x402 quotes, then wait for a user-signed Concordium transaction. AgentVTU verifies the on-chain sender, destination, amount, and order before requesting VTpass fulfillment. A2A CCD transfer tools return a wallet draft; a separate tool verifies the submitted transaction and records an Explorer link in persistent activity. The server never signs or sends a user's wallet transaction. Bookings and Gift Cards are unavailable.
+
+The portable Agent Skill package is [`skills/agentvtu/SKILL.md`](skills/agentvtu/SKILL.md). Client setup instructions are in [`docs/AGENTVTU_MCP.md`](docs/AGENTVTU_MCP.md). Supported clients include ChatGPT custom MCP connections, Claude remote MCP connectors, Hermes Agent, and compatible OAuth-enabled remote MCP clients.
 
 ## Concordium Wallet
 

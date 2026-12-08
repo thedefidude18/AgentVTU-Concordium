@@ -3907,3 +3907,144 @@ select {
     flex-basis: calc(100% - 54px);
   }
 }
+
+.mcp-consent-page {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #f5f7fb;
+}
+
+.mcp-consent-card {
+  width: min(100%, 520px);
+  padding: 32px;
+  border-radius: 24px;
+  background: #fff;
+  color: #1b2735;
+}
+
+.mcp-consent-logo {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+
+.mcp-consent-kicker {
+  margin: 22px 0 8px;
+  color: #315fe8;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.mcp-consent-card h1 {
+  margin: 0;
+  font-size: clamp(1.55rem, 5vw, 2rem);
+  line-height: 1.2;
+}
+
+.mcp-consent-intro {
+  margin: 12px 0 20px;
+  color: #58677a;
+}
+
+.mcp-consent-scopes {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mcp-consent-scopes li {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: #f3f6fc;
+  font-size: 0.9rem;
+}
+
+.mcp-consent-note,
+.mcp-consent-error {
+  margin: 18px 0 0;
+  color: #58677a;
+  font-size: 0.86rem;
+}
+
+.mcp-consent-error { color: #a32626; }
+
+.mcp-consent-actions {
+  display: grid;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.mcp-consent-actions .product-primary-button,
+.mcp-consent-actions .product-outline-button {
+  min-height: 46px;
+  justify-content: center;
+}
+
+.mcp-consent-network {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 18px;
+  color: #69778a;
+  font-size: 0.78rem;
+}
+
+.mcp-consent-network img {
+  width: 17px;
+  height: 17px;
+  object-fit: contain;
+}
+
+.agentvtu-mcp-profile-card > p {
+  margin: 0 0 14px;
+  color: #58677a;
+  font-size: 0.9rem;
+}
+
+.agentvtu-mcp-endpoint-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px;
+  border-radius: 12px;
+  background: #f3f6fc;
+}
+
+.agentvtu-mcp-endpoint-row code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: #1b2735;
+  font-size: 0.8rem;
+}
+
+.agentvtu-mcp-endpoint-row .product-outline-button {
+  flex-shrink: 0;
+  min-height: 36px;
+}
+
+.agentvtu-mcp-profile-card > a {
+  display: inline-block;
+  margin-top: 12px;
+  color: #315fe8;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.agentvtu-mcp-profile-card > small {
+  display: block;
+  margin-top: 10px;
+  color: #69778a;
+}
+
+@media (max-width: 560px) {
+  .mcp-consent-page { padding: 16px; }
+  .mcp-consent-card { padding: 24px 20px; border-radius: 18px; }
+  .agentvtu-mcp-endpoint-row { align-items: flex-start; flex-direction: column; }
+}
