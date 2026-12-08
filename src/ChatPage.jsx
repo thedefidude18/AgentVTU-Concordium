@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AccountAddress, AccountTransactionType, CcdAmount } from "@concordium/web-sdk";
+import ConfettiBurst from "./CheckoutMotion.jsx";
 import concordiumBadge from "../concordiumbadge.svg";
 import { detectConcordiumWallet } from "./concordium-wallet.js";
 import {
@@ -825,6 +826,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
         payment,
         receipt: payload,
         errorDetails: null,
+        celebratedAt: payload.order?.fulfillment_status === "FULFILLED" ? Date.now() : 0,
       });
       if (actionDraft.recipientAgent) {
         const txHash = payload.settlement?.txHash || payment.txHash;
@@ -879,6 +881,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
           payment,
           receipt: payload,
           errorDetails: null,
+          celebratedAt: Date.now(),
         });
         if (actionDraft.recipientAgent) {
           await persistA2AActivity(
@@ -1395,7 +1398,12 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                 </span>
                               </label>
                             )}
-                            {state.step && <p className="agent-chat-action-progress" role="status">{state.step}</p>}
+                            {state.step && (
+                              <p className="agent-chat-action-progress" role="status" aria-live="polite">
+                                <span className="checkout-loading-spinner" aria-hidden="true" />
+                                <span>{state.step}</span>
+                              </p>
+                            )}
                             {state.error && (
                               <div className="agent-chat-action-error" role="alert">
                                 <p>{state.error}</p>
@@ -1409,22 +1417,26 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                               </div>
                             )}
                             {state.receipt ? (
-                              <div className="agent-chat-action-success" role="status">
-                                <ChatIcon name={state.receipt.order?.fulfillment_status === "FULFILLED" ? "check" : "clock"} size={16} />
-                                <span>{state.receipt.order?.fulfillment_status === "FULFILLED" ? "Service fulfilled" : "VTpass is still processing"}</span>
-                                {state.receipt.fulfillment?.requestId && <small>VTpass request: <code>{state.receipt.fulfillment.requestId}</code></small>}
-                                {state.receipt.fulfillment?.transactionId && <small>VTpass transaction: <code>{state.receipt.fulfillment.transactionId}</code></small>}
-                                {state.receipt.fulfillment?.purchasedCode && <small>VTpass delivery detail: <code>{state.receipt.fulfillment.purchasedCode}</code></small>}
-                                {state.payment && <small>{state.payment.sponsored ? `Sponsored by ${shortAddress(state.receipt.settlement?.sponsorAccount || state.payment.sponsorAccount)}` : "Network fee paid by the sender"}</small>}
-                                {state.receipt.settlement?.settlementMode && <small>{state.receipt.settlement.settlementMode}</small>}
-                                {state.receipt.settlement?.ccdExplorerUrl && (
-                                  <a href={state.receipt.settlement.ccdExplorerUrl} target="_blank" rel="noreferrer">View settlement</a>
-                                )}
+                              <div className="agent-chat-action-success-wrap">
+                                {state.celebratedAt > 0 && <ConfettiBurst key={state.celebratedAt} />}
+                                <div className="agent-chat-action-success" role="status">
+                                  <ChatIcon name={state.receipt.order?.fulfillment_status === "FULFILLED" ? "check" : "clock"} size={16} />
+                                  <span>{state.receipt.order?.fulfillment_status === "FULFILLED" ? "Service fulfilled" : "VTpass is still processing"}</span>
+                                  {state.receipt.fulfillment?.requestId && <small>VTpass request: <code>{state.receipt.fulfillment.requestId}</code></small>}
+                                  {state.receipt.fulfillment?.transactionId && <small>VTpass transaction: <code>{state.receipt.fulfillment.transactionId}</code></small>}
+                                  {state.receipt.fulfillment?.purchasedCode && <small>VTpass delivery detail: <code>{state.receipt.fulfillment.purchasedCode}</code></small>}
+                                  {state.payment && <small>{state.payment.sponsored ? `Sponsored by ${shortAddress(state.receipt.settlement?.sponsorAccount || state.payment.sponsorAccount)}` : "Network fee paid by the sender"}</small>}
+                                  {state.receipt.settlement?.settlementMode && <small>{state.receipt.settlement.settlementMode}</small>}
+                                  {state.receipt.settlement?.ccdExplorerUrl && (
+                                    <a href={state.receipt.settlement.ccdExplorerUrl} target="_blank" rel="noreferrer">View settlement</a>
+                                  )}
+                                </div>
                               </div>
                             ) : state.payment ? (
                               <button
                                 type="button"
                                 className="agent-chat-primary-action"
+                                aria-busy={state.busy}
                                 onClick={() => state.payment.confirmationPending
                                   ? settleX402Purchase(actionDraft, state.payment)
                                   : checkVtpassStatus(actionDraft, state.payment)}
@@ -1436,13 +1448,13 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                 {!state.busy && <ChatIcon name="arrow" size={15} />}
                               </button>
                             ) : state.quote ? (
-                              <button type="button" className="agent-chat-primary-action" onClick={() => approveX402Purchase(actionDraft)} disabled={state.busy || widgetRefreshBusy || busy || historyBusy}>
+                              <button type="button" className="agent-chat-primary-action" aria-busy={state.busy} onClick={() => approveX402Purchase(actionDraft)} disabled={state.busy || widgetRefreshBusy || busy || historyBusy}>
                                 {state.busy ? "Waiting for Wallet…" : "Approve in Wallet"}
                                 {!state.busy && <ChatIcon name="arrow" size={15} />}
                               </button>
                             ) : (
                               <div className="agent-chat-action-buttons">
-                                <button type="button" className="agent-chat-primary-action" onClick={() => prepareX402Quote(actionDraft)} disabled={state.busy || widgetRefreshBusy || busy || historyBusy || Boolean(actionDraft.recipientAgent && !state.recipientAgentConfirmed)}>
+                                <button type="button" className="agent-chat-primary-action" aria-busy={state.busy} onClick={() => prepareX402Quote(actionDraft)} disabled={state.busy || widgetRefreshBusy || busy || historyBusy || Boolean(actionDraft.recipientAgent && !state.recipientAgentConfirmed)}>
                                   {state.busy ? "Getting quote…" : "Get live CCD quote"}
                                   {!state.busy && <ChatIcon name="arrow" size={15} />}
                                 </button>

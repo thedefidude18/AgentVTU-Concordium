@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { AccountAddress, ConcordiumGRPCWebClient } from "@concordium/web-sdk";
 import concordiumBadge from "../concordiumbadge.svg";
+import ConfettiBurst from "./CheckoutMotion.jsx";
 import AgentsLeaderboard from "./AgentsLeaderboard.jsx";
 import ConcordiumAgentBadge from "./ConcordiumAgentBadge.jsx";
 import ConcordiumIdentityOnboarding from "./ConcordiumIdentityOnboarding.jsx";
@@ -354,6 +355,7 @@ function RechargeConsole({
   const [busy, setBusy] = useState(false);
   const [statusStep, setStatusStep] = useState("");
   const [receipt, setReceipt] = useState(null);
+  const [celebratedAt, setCelebratedAt] = useState(0);
   const [feeSponsor, setFeeSponsor] = useState("");
   const [pendingWalletPayment, setPendingWalletPayment] = useState(null);
   const [error, setError] = useState("");
@@ -519,6 +521,7 @@ function RechargeConsole({
       throw failure;
     }
     setReceipt(finalPayload);
+    setCelebratedAt(finalPayload.order?.fulfillment_status === "FULFILLED" ? Date.now() : 0);
     setStatusStep("");
     setPendingWalletPayment(null);
   };
@@ -542,6 +545,7 @@ function RechargeConsole({
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "VTpass status could not be checked.");
       setReceipt(payload);
+      setCelebratedAt(payload.order?.fulfillment_status === "FULFILLED" ? Date.now() : 0);
       setPendingWalletPayment(null);
       setErrorDetails(null);
       setStatusStep("");
@@ -570,6 +574,7 @@ function RechargeConsole({
       return;
     }
     setReceipt(null);
+    setCelebratedAt(0);
     setFeeSponsor("");
     setStatusStep("Checking agent verification & requesting x402 quote…");
     try {
@@ -864,7 +869,12 @@ function RechargeConsole({
             )}
           </div>
 
-          {statusStep && <div className="product-panel" style={{ padding: "12px 14px" }} role="status">{statusStep}</div>}
+          {statusStep && (
+            <div className="product-panel product-checkout-progress" role="status" aria-live="polite">
+              <span className="checkout-loading-spinner" aria-hidden="true" />
+              <span>{statusStep}</span>
+            </div>
+          )}
           {error && (
             <div className="product-wallet-alert" role="alert">
               <div>{error}</div>
@@ -880,22 +890,25 @@ function RechargeConsole({
             </div>
           )}
           {receipt && (
-            <div className="product-panel" style={{ padding: "14px 16px", border: "1px solid #0f7b4b", background: "#f2fbf6" }} role="status">
-              <strong>{receipt.order?.fulfillment_status === "FULFILLED" ? "Order fulfilled" : "VTpass is processing this order"} ({receipt.fulfillment?.mode})</strong>
-              <div style={{ fontSize: "0.9rem", marginTop: "6px", display: "grid", gap: "4px" }}>
-                <span>VTpass Request ID: <code>{receipt.fulfillment?.requestId}</code></span>
-                {receipt.fulfillment?.transactionId && <span>VTpass Transaction ID: <code>{receipt.fulfillment.transactionId}</code></span>}
-                {receipt.fulfillment?.purchasedCode && <span>VTpass token / delivery detail: <code>{receipt.fulfillment.purchasedCode}</code></span>}
-                {receipt.fulfillment?.voucherCode && (
-                  <span>Voucher Code: <code>{receipt.fulfillment.voucherCode}</code></span>
-                )}
-                {(receipt.settlement?.sponsorAccount || feeSponsor) && (
-                  <span title={receipt.settlement?.sponsorAccount || feeSponsor}>Sponsored by <code>{(receipt.settlement?.sponsorAccount || feeSponsor).slice(0, 8)}…{(receipt.settlement?.sponsorAccount || feeSponsor).slice(-6)}</code></span>
-                )}
-                {receipt.settlement?.settlementMode && <span>Settlement: <code>{receipt.settlement.settlementMode}</code></span>}
-                <a href={receipt.settlement?.ccdExplorerUrl} target="_blank" rel="noreferrer">
-                  View transaction on CCDExplorer →
-                </a>
+            <div className="product-checkout-success-wrap">
+              {celebratedAt > 0 && <ConfettiBurst key={celebratedAt} />}
+              <div className="product-panel product-checkout-success" role="status">
+                <strong>{receipt.order?.fulfillment_status === "FULFILLED" ? "Order fulfilled" : "VTpass is processing this order"} ({receipt.fulfillment?.mode})</strong>
+                <div>
+                  <span>VTpass Request ID: <code>{receipt.fulfillment?.requestId}</code></span>
+                  {receipt.fulfillment?.transactionId && <span>VTpass Transaction ID: <code>{receipt.fulfillment.transactionId}</code></span>}
+                  {receipt.fulfillment?.purchasedCode && <span>VTpass token / delivery detail: <code>{receipt.fulfillment.purchasedCode}</code></span>}
+                  {receipt.fulfillment?.voucherCode && (
+                    <span>Voucher Code: <code>{receipt.fulfillment.voucherCode}</code></span>
+                  )}
+                  {(receipt.settlement?.sponsorAccount || feeSponsor) && (
+                    <span title={receipt.settlement?.sponsorAccount || feeSponsor}>Sponsored by <code>{(receipt.settlement?.sponsorAccount || feeSponsor).slice(0, 8)}…{(receipt.settlement?.sponsorAccount || feeSponsor).slice(-6)}</code></span>
+                  )}
+                  {receipt.settlement?.settlementMode && <span>Settlement: <code>{receipt.settlement.settlementMode}</code></span>}
+                  <a href={receipt.settlement?.ccdExplorerUrl} target="_blank" rel="noreferrer">
+                    View transaction on CCDExplorer →
+                  </a>
+                </div>
               </div>
             </div>
           )}
@@ -914,18 +927,20 @@ function RechargeConsole({
             </button>
           ) : (
             <button
-              className="product-checkout-button"
+              className={`product-checkout-button${busy ? " is-busy" : ""}`}
               type="button"
               onClick={pendingWalletPayment && errorDetails?.orderId ? requeryPendingWalletOrder : payWithX402}
+              aria-busy={busy}
               disabled={busy || (!pendingWalletPayment && (charge <= 0 || !selectedAgentId || !activeAgents.some((agent) => agent.id === selectedAgentId) || catalogBusy || (requiresCustomerVerification && !verifiedForCurrentRecipient) || (serviceId === "internet" && provider === "Smile" && !accountId)))}
             >
+              {busy && <span className="checkout-loading-spinner" aria-hidden="true" />}
               {busy ? (pendingWalletPayment && errorDetails?.orderId ? "Checking VTpass…" : pendingWalletPayment ? "Confirming submitted payment…" : "Opening Concordium Wallet…") : pendingWalletPayment ? errorDetails?.orderId ? "Check VTpass status" : `Confirm submitted ₦${formatNaira(pendingWalletPayment.amountNgn)} payment` : charge > 0 ? (
                 <span className="product-checkout-currencies">
                   <span><img src={concordiumBadge} alt="Concordium Testnet" />Review & pay {estimatedCcd} CCD</span>
                   <small><img src={CNGN_LOGO} alt="" />₦{formatNaira(charge)} NGN quote</small>
                 </span>
               ) : "Enter an amount"}
-              <Icon name="arrow" size={16} />
+              {!busy && <Icon name="arrow" size={16} />}
             </button>
           )}
         </section>

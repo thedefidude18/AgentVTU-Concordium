@@ -3307,6 +3307,97 @@ select {
   cursor: not-allowed;
 }
 
+.product-checkout-button.is-busy {
+  justify-content: center;
+  gap: 9px;
+}
+
+.checkout-loading-spinner {
+  display: inline-block;
+  flex: 0 0 13px;
+  width: 13px;
+  height: 13px;
+  border: 2px solid currentColor;
+  border-left-color: transparent;
+  border-radius: 50%;
+  animation: checkout-spinner-turn .72s linear infinite;
+}
+
+.product-checkout-progress {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 12px 14px;
+  color: #485a78;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.product-checkout-progress .checkout-loading-spinner {
+  color: #315fdb;
+}
+
+.product-checkout-success-wrap {
+  position: relative;
+}
+
+.product-checkout-success {
+  padding: 14px 16px;
+  border: 1px solid #0f7b4b;
+  background: #f2fbf6;
+}
+
+.product-checkout-success > div {
+  display: grid;
+  gap: 4px;
+  margin-top: 6px;
+  font-size: .9rem;
+}
+
+.product-checkout-success-wrap .checkout-confetti {
+  top: 28px;
+  left: 50%;
+}
+
+.checkout-confetti {
+  position: absolute;
+  z-index: 2;
+  display: block;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.checkout-confetti i {
+  position: absolute;
+  display: block;
+  width: 5px;
+  height: 8px;
+  border-radius: 1px;
+  background: var(--confetti-color);
+  animation: checkout-confetti-burst 1.25s cubic-bezier(.16, .7, .3, 1) var(--confetti-delay) both;
+}
+
+@keyframes checkout-spinner-turn {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes checkout-confetti-burst {
+  0% { opacity: 0; transform: translate(0, 0) rotate(0) scale(.5); }
+  12% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--confetti-x), var(--confetti-y)) rotate(var(--confetti-spin)) scale(.8); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .checkout-loading-spinner {
+    animation-duration: 2s;
+  }
+
+  .checkout-confetti {
+    display: none;
+  }
+}
+
 .product-checkout-footnote {
   margin: 8px 0 0;
   color: #8b97a8;

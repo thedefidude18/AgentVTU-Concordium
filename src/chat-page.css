@@ -841,6 +841,9 @@
 }
 
 .agent-chat-action-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
   color: #4e5874;
   font-size: 11px;
@@ -942,6 +945,16 @@
   color: #276747;
   font-size: 12px;
   font-weight: 650;
+}
+
+.agent-chat-action-success-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.agent-chat-action-success-wrap .checkout-confetti {
+  top: 16px;
+  left: 24px;
 }
 
 .agent-chat-action-success small {
