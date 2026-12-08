@@ -960,7 +960,7 @@ export default function ProductExperience({ initialPage = "overview" }) {
       </aside>
 
       <div className="product-main">
-        <header className="product-topbar" style={{ justifyContent: "flex-end" }}>
+        <header className={`product-topbar${activePage === "chat" ? " product-topbar-chat" : ""}`} style={{ justifyContent: "flex-end" }}>
           <div className="product-topbar-actions">
             <ConcordiumWalletButton wallet={wallet} onConnect={connectWallet} compact />
           </div>
@@ -974,7 +974,7 @@ export default function ProductExperience({ initialPage = "overview" }) {
           ))}
         </nav>
 
-        <main className="product-content">
+        <main className={`product-content${activePage === "chat" ? " product-content-chat" : ""}`}>
           {wallet.error && (
             <div className="product-wallet-alert" role="alert">
               <span>{wallet.error}</span>

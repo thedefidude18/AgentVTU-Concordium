@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { detectConcordiumWallet } from "./concordium-wallet.js";
 import { REGISTRY_UPDATE } from "./registry-update.js";
 import "./chat-page.css";
@@ -48,9 +48,8 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
   const [authInfo, setAuthInfo] = useState(null);
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState("");
-  const [models, setModels] = useState([]);
+  const [recommendedModel, setRecommendedModel] = useState(null);
   const [modelsError, setModelsError] = useState("");
-  const [modelPreference, setModelPreference] = useState("auto");
   const [openRouterConsent, setOpenRouterConsent] = useState(false);
   const [selectedAgentId, setSelectedAgentId] = useState("general");
   const [messages, setMessages] = useState([]);
@@ -62,6 +61,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
 
   const agents = authInfo?.agents || [];
   const authenticated = authInfo?.authenticated === true;
+  const pageErrors = [...new Set([authError, modelsError, chatError].filter(Boolean))];
 
   useEffect(() => {
     let active = true;
@@ -79,7 +79,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
     fetch("/api/chat-models", { cache: "no-store" })
       .then(readJson)
       .then((data) => {
-        if (active) setModels(Array.isArray(data.models) ? data.models : []);
+        if (active) setRecommendedModel(data.model || null);
       })
       .catch((error) => {
         if (active) setModelsError(error instanceof Error ? error.message : "OpenRouter models could not be loaded.");
@@ -105,11 +105,6 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
       setOpenRouterConsent(false);
     }
   }, [authInfo, authenticated, wallet.account]);
-
-  const selectedAgent = useMemo(
-    () => agents.find((agent) => agent.id === selectedAgentId) || null,
-    [agents, selectedAgentId],
-  );
 
   const authenticateWallet = async () => {
     setAuthBusy(true);
@@ -175,7 +170,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
   const sendMessage = async (event) => {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || busy || !authenticated || !openRouterConsent || !models.length) return;
+    if (!text || busy || !authenticated || !openRouterConsent || !recommendedModel) return;
     setBusy(true);
     setChatError("");
     setToolErrors([]);
@@ -189,7 +184,6 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           messages: nextMessages,
-          modelPreference,
           selectedAgentId: selectedAgentId === "general" ? "" : selectedAgentId,
           openRouterConsent,
         }),
@@ -220,94 +214,52 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
 
   return (
     <section className="agent-chat-page" aria-label="Agentic Chat">
-      <header className="agent-chat-heading">
-        <div>
-          <div className="agent-chat-eyebrow">A2A WORKSPACE</div>
-          <h1>Agentic Chat</h1>
-          <p>Talk to your Concordium agents from one secure workspace.</p>
-        </div>
-        <div className="agent-chat-runtime-pill" role="status">
-          <span className={authenticated && models.length ? "ready" : ""} />
-          {authenticated ? "Wallet authenticated" : "Wallet sign-in required"}
-          {authenticated ? (
-            <button type="button" onClick={signOut} disabled={authBusy}>Sign out</button>
-          ) : (
-            <button type="button" onClick={authenticateWallet} disabled={authBusy}>
-              {authBusy ? "Signing…" : "Connect & sign in"}
-            </button>
-          )}
-        </div>
-      </header>
-
-      {authError && <p className="agent-chat-alert" role="alert">{authError}</p>}
-      {modelsError && <p className="agent-chat-alert" role="alert">{modelsError}</p>}
-      {chatError && <p className="agent-chat-alert" role="alert">{chatError}</p>}
+      {pageErrors.map((error) => <p className="agent-chat-alert" role="alert" key={error}>{error}</p>)}
 
       <div className="agent-chat-layout">
-        <aside className="agent-chat-history" aria-label="Conversations">
-          <button type="button" className="agent-chat-new-button" onClick={startNewChat} disabled={busy}>
-            <ChatIcon name="add" size={16} />
-            <span>New conversation</span>
-          </button>
-          <div className="agent-chat-section-label">YOUR CHATS</div>
-          <div className="agent-chat-thread active" aria-current="page">
-            <ChatIcon name="message" size={16} />
-            <span>{messages.length ? messages[0].text.slice(0, 27) : "New conversation"}</span>
-          </div>
-          <div className="agent-chat-history-note">
-            <ChatIcon name="shield" size={16} />
-            <p>Conversations stay in this page and are not saved.</p>
-          </div>
-        </aside>
-
         <div className="agent-chat-center">
           <div className="agent-chat-toolbar">
+            <button type="button" className="agent-chat-new-button" onClick={startNewChat} disabled={busy}>
+              <ChatIcon name="add" size={16} />
+              <span>New chat</span>
+            </button>
             <label className="agent-chat-agent-select">
-              <span className="agent-chat-avatar"><ChatIcon name={selectedAgent ? "spark" : "message"} size={17} /></span>
-              <span className="agent-chat-agent-label">
-                <small>CHAT WITH</small>
-                <select
-                  aria-label="Choose an agent"
-                  value={selectedAgentId}
-                  disabled={!authenticated}
-                  onChange={(event) => setSelectedAgentId(event.target.value)}
-                >
-                  <option value="general">A2A General Assistant</option>
-                  {agents.map((agent) => (
-                    <option key={agent.id} value={agent.id}>
-                      {agent.name}{agent.verificationStatus === "ACTIVE" ? "" : " · Pending"}
-                    </option>
-                  ))}
-                </select>
-              </span>
-              <ChatIcon name="chevron" size={15} />
-            </label>
-            <label className="agent-chat-model">
-              <span>MODEL</span>
-              <select value={modelPreference} onChange={(event) => setModelPreference(event.target.value)} disabled={!models.length}>
-                <option value="auto">Auto · OpenRouter</option>
-                <option value="free">Free models only</option>
-                <optgroup label="Choose a model">
-                  {models.map((model) => (
-                    <option key={model.id} value={model.id}>
-                      {model.name}{model.free ? " · Free" : ""}
-                    </option>
-                  ))}
-                </optgroup>
+              <span className="agent-chat-sr-only">Choose an agent</span>
+              <select
+                aria-label="Choose an agent"
+                value={selectedAgentId}
+                disabled={!authenticated}
+                onChange={(event) => setSelectedAgentId(event.target.value)}
+              >
+                <option value="general">General assistant</option>
+                {agents.map((agent) => (
+                  <option key={agent.id} value={agent.id}>
+                    {agent.name}{agent.verificationStatus === "ACTIVE" ? "" : " · Pending"}
+                  </option>
+                ))}
               </select>
             </label>
+            <div className="agent-chat-model" role="status" title={recommendedModel?.name || "OpenRouter selects the best free tool-capable model"}>
+              <span>Best free model</span>
+              {recommendedModel?.name && <small>{recommendedModel.name}</small>}
+            </div>
+            <div className="agent-chat-auth" role="status">
+              <span className={authenticated ? "ready" : ""} />
+              {authenticated ? (
+                <button type="button" onClick={signOut} disabled={authBusy}>Sign out</button>
+              ) : (
+                <button type="button" onClick={authenticateWallet} disabled={authBusy}>
+                  {authBusy ? "Signing…" : "Sign in"}
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="agent-chat-transcript" aria-live="polite">
             {messages.length === 0 ? (
               <div className="agent-chat-welcome">
-                <span className="agent-chat-welcome-icon"><ChatIcon name="spark" size={25} /></span>
-                <span className="agent-chat-eyebrow">YOUR A2A COMMAND CENTRE</span>
-                <h2>What would you like your agent to help with?</h2>
-                <p>
-                  Ask naturally about airtime, bills, gift cards, or your agents. Protected actions will require
-                  verified identity, agent permissions, and your approval.
-                </p>
+                <h1>How can I help?</h1>
+                <p>Ask about your agents, check the Registry, or prepare a checkout.</p>
                 <div className="agent-chat-suggestions">
                   {promptSuggestions.map((suggestion) => (
                     <button
@@ -316,11 +268,20 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
                       onClick={() => setDraft(suggestion.prompt)}
                     >
                       <ChatIcon name={suggestion.icon} size={17} />
-                      <span><strong>{suggestion.title}</strong><small>{suggestion.prompt}</small></span>
-                      <ChatIcon name="arrow" size={15} />
+                      <span>{suggestion.title}</span>
                     </button>
                   ))}
                 </div>
+                {authenticated && agents.length === 0 && (
+                  <div className="agent-chat-no-agents">
+                    <span>{authInfo?.identityStatus === "VERIFIED"
+                      ? "No agents are linked to this account yet."
+                      : "Complete Concordium ID onboarding to create an accountable agent."}</span>
+                    <button type="button" onClick={() => onNavigate("create-agent")}>
+                      {authInfo?.identityStatus === "VERIFIED" ? "Create an agent" : "Open onboarding"}
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="agent-chat-messages">
@@ -335,6 +296,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
                     </div>
                   </article>
                 ))}
+                {busy && <p className="agent-chat-thinking" role="status">Thinking…</p>}
                 {toolErrors.map((toolError, index) => (
                   <p className="agent-chat-tool-error" role="alert" key={`${toolError.code}-${index}`}>
                     Agent tool could not complete: {toolError.message}
@@ -378,8 +340,8 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
                   event.currentTarget.form?.requestSubmit();
                 }
               }}
-              placeholder={authenticated ? "Describe what you need…" : "Connect and authenticate your wallet to chat…"}
-              disabled={!authenticated || !models.length || busy}
+              placeholder={authenticated ? "Message AgentVTU…" : "Connect your Concordium wallet to start chatting…"}
+              disabled={!authenticated || !recommendedModel || busy}
               maxLength={2000}
             />
             <div className="agent-chat-composer-footer">
@@ -389,58 +351,17 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
                   checked={openRouterConsent}
                   onChange={(event) => setOpenRouterConsent(event.target.checked)}
                 />
-                <span>Send messages and relevant tool results to OpenRouter for this chat.</span>
+                <span>Allow OpenRouter to process this chat and choose its best free model.</span>
               </label>
-              <button type="submit" disabled={!draft.trim() || !authenticated || !openRouterConsent || !models.length || busy} aria-label="Send message">
+              <button type="submit" disabled={!draft.trim() || !authenticated || !openRouterConsent || !recommendedModel || busy} aria-label="Send message">
                 <ChatIcon name={busy ? "spark" : "send"} size={16} />
               </button>
             </div>
           </form>
           <p className="agent-chat-disclaimer">
-            Messages stay in this browser unless you send them. Chat can prepare a draft, but checkout and wallet approval are always separate.
+            It selects from free models that support AgentVTU tools. Your messages and relevant tool results are processed by OpenRouter; checkout and wallet approval stay under your control.
           </p>
         </div>
-
-        <aside className="agent-chat-context" aria-label="Agent and security context">
-          <div className="agent-chat-context-header">
-            <h2>Context</h2>
-            <span>POLICY</span>
-          </div>
-
-          <div className="agent-chat-context-card">
-            <span className="agent-chat-context-icon"><ChatIcon name={selectedAgent ? "spark" : "message"} size={18} /></span>
-            <strong>{selectedAgent?.name || "A2A General Assistant"}</strong>
-            <small>{selectedAgent ? selectedAgent.purpose : "Platform assistant"}</small>
-            {selectedAgent && (
-              <span className={`agent-chat-agent-status ${selectedAgent.verificationStatus === "ACTIVE" ? "active" : ""}`}>
-                {String(selectedAgent.verificationStatus || "UNKNOWN").replace(/_/g, " ")}
-              </span>
-            )}
-            {!selectedAgent && <small className="agent-chat-context-empty">Select one of your agents to view its status.</small>}
-          </div>
-
-          <div className="agent-chat-context-block">
-            <div className="agent-chat-context-title"><ChatIcon name="shield" size={16} /> Authorization</div>
-            <div className="agent-chat-check">
-              <span>Owner wallet</span>
-              <strong className={wallet.account ? "ready" : ""}>{wallet.account ? "Connected" : "Not connected"}</strong>
-            </div>
-            <div className="agent-chat-check">
-              <span>Identity & permissions</span>
-              <strong>{authInfo?.identityStatus || "Not checked"}</strong>
-            </div>
-            <p>Protected drafts require verified identity, an active Registry badge, capability permission, and spending-limit checks.</p>
-          </div>
-
-          {authenticated && agents.length === 0 && (
-            <div className="agent-chat-no-agents">
-              <p>{authInfo?.identityStatus === "VERIFIED" ? "No agents found for this account yet." : "Complete Concordium ID onboarding to create an accountable agent."}</p>
-              <button type="button" onClick={() => onNavigate("create-agent")}>
-                {authInfo?.identityStatus === "VERIFIED" ? "Create an agent" : "Open onboarding"} <ChatIcon name="arrow" size={14} />
-              </button>
-            </div>
-          )}
-        </aside>
       </div>
     </section>
   );

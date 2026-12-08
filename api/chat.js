@@ -95,7 +95,6 @@ async function getSessionStatus(session, store) {
 export async function runAgentChat({
   accountAddress,
   selectedAgentId = "",
-  modelPreference = "auto",
   messages,
   store = getChatIdentityStore(),
   getModels = getOpenRouterModels,
@@ -104,7 +103,7 @@ export async function runAgentChat({
 }) {
   const history = sanitizeMessages(messages);
   const models = await getModels();
-  const model = chooseOpenRouterModel(modelPreference, models, process.env.OPENROUTER_MODEL || "");
+  const model = chooseOpenRouterModel(models);
   const conversation = [
     { role: "system", content: CHAT_SYSTEM_PROMPT },
     ...history,
@@ -193,13 +192,12 @@ export default async function handler(req, res) {
       throw new HttpError(429, "CHAT_RATE_LIMITED", "Chat is temporarily rate-limited. Try again in a few minutes.");
     }
     if (body.openRouterConsent !== true) {
-      throw new HttpError(400, "OPENROUTER_CONSENT_REQUIRED", "Confirm that your chat messages and relevant tool results may be sent to OpenRouter.");
+      throw new HttpError(400, "OPENROUTER_CONSENT_REQUIRED", "Allow OpenRouter to process this chat and choose its free model.");
     }
 
     const result = await runAgentChat({
       accountAddress: session.accountAddress,
       selectedAgentId: typeof body.selectedAgentId === "string" ? body.selectedAgentId : "",
-      modelPreference: typeof body.modelPreference === "string" ? body.modelPreference : "auto",
       messages: body.messages,
       store,
     });

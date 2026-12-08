@@ -43,14 +43,19 @@ async function createOwnerStore() {
 test("agent chat uses server-owned tools and returns purchase requests as drafts", async () => {
   const { store, agent } = await createOwnerStore();
   let callCount = 0;
+  const requestedModels = [];
   const result = await runAgentChat({
     accountAddress: ownerAccount,
     selectedAgentId: agent.id,
     messages: [{ role: "user", content: "Recharge my MTN number with 1000 naira for 08031234567." }],
     store,
-    getModels: async () => [{ id: "provider/tool-model", name: "Tool Model", free: true, promptPrice: 0, completionPrice: 0 }],
-    complete: async ({ messages, tools }) => {
+    getModels: async () => [
+      { id: "provider/paid-model", name: "Paid Model", free: false, contextLength: 200000, promptPrice: 0.001, completionPrice: 0.001 },
+      { id: "provider/tool-model", name: "Best Free Tool Model", free: true, contextLength: 64000, promptPrice: 0, completionPrice: 0 },
+    ],
+    complete: async ({ messages, tools, model }) => {
       callCount += 1;
+      requestedModels.push(model);
       assert.equal(tools.length > 0, true);
       if (callCount === 1) {
         return {
@@ -81,6 +86,7 @@ test("agent chat uses server-owned tools and returns purchase requests as drafts
   });
 
   assert.equal(callCount, 2);
+  assert.deepEqual(requestedModels, ["provider/tool-model", "provider/tool-model"]);
   assert.equal(result.drafts.length, 1);
   assert.equal(result.drafts[0].requiresUserApproval, true);
   assert.equal(result.drafts[0].agentId, agent.id);

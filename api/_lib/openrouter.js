@@ -45,33 +45,17 @@ export function normalizeOpenRouterModels(payload) {
   });
 }
 
-export function chooseOpenRouterModel(preference, models, configuredModel = "") {
+export function chooseOpenRouterModel(models) {
   if (!Array.isArray(models) || models.length === 0) {
     throw new HttpError(503, "OPENROUTER_NO_TOOL_MODELS", "OpenRouter has no available tool-capable models.");
   }
-  if (preference === "auto") {
-    const configured = models.find((model) => model.id === configuredModel);
-    if (configured) return configured.id;
-    return [...models].sort((a, b) =>
-      Number(b.free) - Number(a.free) ||
-      a.promptPrice + a.completionPrice - (b.promptPrice + b.completionPrice) ||
-      a.id.localeCompare(b.id)
-    )[0].id;
+  const freeModels = models.filter((model) => model.free);
+  if (!freeModels.length) {
+    throw new HttpError(503, "OPENROUTER_NO_FREE_TOOL_MODELS", "OpenRouter currently has no available free models that support the required agent tools.");
   }
-  if (preference === "free") {
-    const freeModels = models.filter((model) => model.free);
-    if (!freeModels.length) {
-      throw new HttpError(503, "OPENROUTER_NO_FREE_TOOL_MODELS", "OpenRouter currently has no free models that support the required agent tools.");
-    }
-    return [...freeModels].sort((a, b) =>
-      (b.contextLength || 0) - (a.contextLength || 0) || a.id.localeCompare(b.id)
-    )[0].id;
-  }
-  if (typeof preference === "string") {
-    const selected = models.find((model) => model.id === preference);
-    if (selected) return selected.id;
-  }
-  throw new HttpError(400, "OPENROUTER_MODEL_UNAVAILABLE", "Choose an available tool-capable OpenRouter model.");
+  return [...freeModels].sort((a, b) =>
+    (b.contextLength || 0) - (a.contextLength || 0) || a.id.localeCompare(b.id)
+  )[0].id;
 }
 
 async function fetchWithTimeout(url, options = {}, fetchImplementation = fetch) {

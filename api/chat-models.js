@@ -1,5 +1,5 @@
 import { json, sendHttpError } from "./_shared.js";
-import { getOpenRouterModels } from "./_lib/openrouter.js";
+import { chooseOpenRouterModel, getOpenRouterModels } from "./_lib/openrouter.js";
 
 export default async function handler(req, res) {
   try {
@@ -8,12 +8,10 @@ export default async function handler(req, res) {
       return json(res, 405, { error: "Method not allowed." });
     }
     const models = await getOpenRouterModels();
-    const configuredModel = process.env.OPENROUTER_MODEL || "";
+    const modelId = chooseOpenRouterModel(models);
+    const model = models.find((availableModel) => availableModel.id === modelId);
     return json(res, 200, {
-      models: models.slice(0, 100),
-      defaultModelId: models.some((model) => model.id === configuredModel)
-        ? configuredModel
-        : "",
+      model: { id: model.id, name: model.name },
     });
   } catch (error) {
     return sendHttpError(res, error);

@@ -36,9 +36,25 @@ test("filters to tool-capable models and identifies free pricing from metadata",
   assert.equal(catalog[1].free, false);
 });
 
-test("selects auto, free-only, and explicitly requested available models", () => {
-  assert.equal(chooseOpenRouterModel("auto", catalog, "provider/paid-tool"), "provider/paid-tool");
-  assert.equal(chooseOpenRouterModel("free", catalog), "provider/free-tool");
-  assert.equal(chooseOpenRouterModel("provider/paid-tool", catalog), "provider/paid-tool");
-  assert.throws(() => chooseOpenRouterModel("provider/no-tools", catalog), /available tool-capable/);
+test("automatically picks a free tool-capable model and never falls back to paid models", () => {
+  const models = [
+    ...catalog,
+    {
+      id: "provider/best-free-tool",
+      name: "Best Free Tool Model",
+      contextLength: 128000,
+      promptPrice: 0,
+      completionPrice: 0,
+      free: true,
+    },
+  ];
+  assert.equal(chooseOpenRouterModel(models), "provider/best-free-tool");
+  assert.throws(
+    () => chooseOpenRouterModel([catalog[1]]),
+    (error) => error.code === "OPENROUTER_NO_FREE_TOOL_MODELS",
+  );
+  assert.throws(
+    () => chooseOpenRouterModel([]),
+    (error) => error.code === "OPENROUTER_NO_TOOL_MODELS",
+  );
 });
