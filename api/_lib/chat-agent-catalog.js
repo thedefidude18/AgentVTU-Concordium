@@ -10,7 +10,7 @@ export const CANONICAL_PLATFORM_AGENT = Object.freeze({
   owner_verified: true,
   permissions_json: {
     maxAmountNgn: 10000,
-    allowedCapabilities: ["airtime_recharge"],
+    allowedCapabilities: ["airtime_recharge", "sponsored_transactions"],
   },
   concordium_account: "4TB1nn7E2xQ5TiuyXYsFKdTpXjHhWsxhphjW5YR2Lzt77AARZS",
   authorized_ops: 12,
@@ -28,7 +28,20 @@ export async function ensureChatOwnedAgents(user, accountAddress, store) {
     return accountAgents;
   }
 
-  if (accountAgents.some((agent) => agent.concordium_registry_token === CANONICAL_PLATFORM_AGENT.concordium_registry_token)) {
+  const canonicalAgent = accountAgents.find((agent) => agent.concordium_registry_token === CANONICAL_PLATFORM_AGENT.concordium_registry_token);
+  if (canonicalAgent) {
+    const currentCapabilities = Array.isArray(canonicalAgent.permissions_json?.allowedCapabilities)
+      ? canonicalAgent.permissions_json.allowedCapabilities
+      : [];
+    if (!currentCapabilities.includes("sponsored_transactions")) {
+      const updated = await store.updateAgent(canonicalAgent.id, {
+        permissions_json: {
+          ...(canonicalAgent.permissions_json || {}),
+          allowedCapabilities: [...currentCapabilities, "sponsored_transactions"],
+        },
+      });
+      if (updated) return accountAgents.map((agent) => agent.id === updated.id ? updated : agent);
+    }
     return accountAgents;
   }
 

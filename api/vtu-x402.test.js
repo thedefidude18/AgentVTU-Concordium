@@ -133,15 +133,16 @@ test("x402 purchase returns 402 PAYMENT-REQUIRED challenge then settles and fulf
 });
 
 test("x402 purchase blocks unverified user before issuing 402 challenge", async () => {
-  const { vtuService } = await setupVerifiedActiveAgent();
+  const { store, vtuService } = await setupVerifiedActiveAgent();
+  await store.upsertUser({ id: "unverified-user", concordium_account: OWNER_ACCOUNT });
   await assert.rejects(
     () => vtuService.processPurchase({
       userId: "unverified-user",
       agentId: "missing",
-      serviceId: "giftcard",
-      provider: "Amazon",
-      recipient: "user@example.com",
-      amountNgn: 5000,
+      serviceId: "airtime",
+      provider: "MTN",
+      recipient: "08011111111",
+      amountNgn: 100,
     }),
     (err) => err.code === "HUMAN_OWNER_NOT_VERIFIED",
   );

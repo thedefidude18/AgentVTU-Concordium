@@ -560,7 +560,13 @@ function RechargeConsole({
       const walletProvider = providerRef?.current || await detectConcordiumWallet();
       let txHash = "";
 
-      if (accept.extra?.sponsored && typeof walletProvider.sponsorTransaction === "function") {
+      if (accept.extra?.sponsored) {
+        if (typeof accept.extra?.feePayer !== "string") {
+          throw new Error("This checkout advertises sponsored fees but does not identify a sponsor. No transaction was sent.");
+        }
+        if (typeof walletProvider.sponsorTransaction !== "function") {
+          throw new Error("This Concordium Wallet does not support sponsored transactions. No transaction was sent; use a compatible wallet.");
+        }
         const unsignedTx = Transaction.transfer({
           amount: CcdAmount.fromMicroCcd(BigInt(accept.maxAmountRequired)),
           toAddress: AccountAddress.fromBase58(accept.payTo),
@@ -575,14 +581,19 @@ function RechargeConsole({
             transaction: Transaction.toJSON(unsignedTx),
           }),
         });
-        if (sponsorRes.ok) {
-          const { sponsoredTransaction } = await sponsorRes.json();
-          setStatusStep("Sponsor co-signed gas fee! Approve in Concordium Wallet…");
-          txHash = await walletProvider.sponsorTransaction(wallet.account, sponsoredTransaction);
+        const sponsorPayload = await sponsorRes.json().catch(() => ({}));
+        if (!sponsorRes.ok) {
+          throw new Error(sponsorPayload.error || "The sponsor could not co-sign this transaction. No payment was sent.");
         }
-      }
-
-      if (!txHash) {
+        if (sponsorPayload.sponsorAccount !== accept.extra.feePayer) {
+          throw new Error("The sponsor account did not match the quote. No payment was sent.");
+        }
+        if (!sponsorPayload.sponsoredTransaction) {
+          throw new Error("The sponsor returned no signed transaction. No payment was sent.");
+        }
+        setStatusStep("Sponsor co-signed the network fee. Review and approve the CCD payment in Concordium Wallet…");
+        txHash = await walletProvider.sponsorTransaction(wallet.account, sponsorPayload.sponsoredTransaction);
+      } else {
         txHash = await walletProvider.sendTransaction(
           wallet.account,
           AccountTransactionType.Transfer,

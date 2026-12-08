@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AccountAddress, AccountTransactionType, CcdAmount } from "@concordium/web-sdk";
+import { AccountAddress, AccountTransactionType, CcdAmount, Transaction } from "@concordium/web-sdk";
 import concordiumBadge from "../concordiumbadge.svg";
 import { detectConcordiumWallet } from "./concordium-wallet.js";
 import { REGISTRY_UPDATE } from "./registry-update.js";
@@ -746,6 +746,9 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
       if (accept.payTo === sender) {
         throw new Error("The checkout treasury is your own wallet, so this quote cannot be paid. Configure a separate AgentVTU treasury and request a new quote.");
       }
+      if (accept.extra?.sponsored === true && typeof accept.extra?.feePayer !== "string") {
+        throw new Error("The checkout advertises sponsored fees but has no sponsor account. No quote was saved.");
+      }
       AccountAddress.fromBase58(accept.payTo);
       const microCcd = BigInt(accept.maxAmountRequired);
       if (microCcd <= 0n) throw new Error("The checkout service returned an invalid CCD amount.");
@@ -758,6 +761,8 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
           orderId: payload.orderId,
           payTo: accept.payTo,
           amountMicroCcd: String(microCcd),
+          sponsored: accept.extra?.sponsored === true,
+          feePayer: typeof accept.extra?.feePayer === "string" ? accept.extra.feePayer : "",
         },
       });
     } catch (error) {
@@ -913,14 +918,34 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
     updateDraftState(actionDraft.id, { busy: true, error: "", step: "Open Concordium Wallet to review…" });
     try {
       const { provider, sender } = await getAuthorizedChatWallet();
-      const txHash = await provider.sendTransaction(
-        sender,
-        AccountTransactionType.Transfer,
-        {
-          amount: CcdAmount.fromMicroCcd(BigInt(current.quote.amountMicroCcd)),
-          toAddress: AccountAddress.fromBase58(current.quote.payTo),
-        },
-      );
+      const amount = CcdAmount.fromMicroCcd(BigInt(current.quote.amountMicroCcd));
+      const toAddress = AccountAddress.fromBase58(current.quote.payTo);
+      let txHash = "";
+      if (current.quote.sponsored) {
+        if (!current.quote.feePayer) throw new Error("This quote advertises sponsorship but does not identify a sponsor account. No transaction was sent.");
+        if (typeof provider.sponsorTransaction !== "function") throw new Error("This Concordium Wallet does not support sponsored transactions. No transaction was sent; use a wallet that supports sponsor approval.");
+        const userId = getStoredUserId();
+        if (!userId) throw new Error("The AgentVTU session expired. Sign in again before requesting sponsor approval.");
+        const unsignedTransaction = Transaction.transfer({ amount, toAddress });
+        const sponsorResponse = await fetch("/api/sponsor", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            userId,
+            agentId: actionDraft.agentId,
+            sender,
+            transaction: Transaction.toJSON(unsignedTransaction),
+          }),
+        });
+        const sponsorPayload = await sponsorResponse.json().catch(() => ({}));
+        if (!sponsorResponse.ok) throw new Error(sponsorPayload.error || "The sponsor could not co-sign this transaction. No transaction was sent.");
+        if (sponsorPayload.sponsorAccount !== current.quote.feePayer) throw new Error("The sponsor account did not match the quote. No transaction was sent.");
+        if (!sponsorPayload.sponsoredTransaction) throw new Error("The sponsor returned no signed transaction. No transaction was sent.");
+        updateDraftState(actionDraft.id, { step: "Sponsor co-signed the network fee. Review and approve the CCD transfer in Wallet…" });
+        txHash = await provider.sponsorTransaction(sender, sponsorPayload.sponsoredTransaction);
+      } else {
+        txHash = await provider.sendTransaction(sender, AccountTransactionType.Transfer, { amount, toAddress });
+      }
       if (typeof txHash !== "string" || !txHash) {
         throw new Error("The wallet did not return a transaction reference. Check the wallet before trying again.");
       }
@@ -929,6 +954,8 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
         orderId: current.quote.orderId,
         txHash,
         payTo: current.quote.payTo,
+        sponsored: current.quote.sponsored,
+        sponsorAccount: current.quote.feePayer,
       };
       updateDraftState(actionDraft.id, { payment, step: "Payment submitted. Checking finality…" });
       await settleX402Purchase(actionDraft, payment);
@@ -1339,6 +1366,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                               {actionDraft.serviceDetails?.accountName && <div><dt>Smile account</dt><dd>{actionDraft.serviceDetails.accountName}</dd></div>}
                               {state.quote && <div><dt>Quoted payment</dt><dd><span className="agent-chat-currency-amount"><img src={concordiumBadge} alt="" />{formatCcd(state.quote.amountMicroCcd)} CCD</span></dd></div>}
                               {state.quote && <div><dt>Pay to</dt><dd title={state.quote.payTo}><code>{shortAddress(state.quote.payTo)}</code></dd></div>}
+                              {state.quote && <div><dt>Network fee</dt><dd>{state.quote.sponsored ? `Sponsored by ${shortAddress(state.quote.feePayer)}` : "Paid by sender"}</dd></div>}
                             </dl>
                             {actionDraft.recipientAgent && !state.quote && !state.payment && !state.receipt && (
                               <label className="agent-chat-recipient-confirm">
@@ -1373,6 +1401,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                 {state.receipt.fulfillment?.requestId && <small>VTpass request: <code>{state.receipt.fulfillment.requestId}</code></small>}
                                 {state.receipt.fulfillment?.transactionId && <small>VTpass transaction: <code>{state.receipt.fulfillment.transactionId}</code></small>}
                                 {state.receipt.fulfillment?.purchasedCode && <small>VTpass delivery detail: <code>{state.receipt.fulfillment.purchasedCode}</code></small>}
+                                {state.payment && <small>{state.payment.sponsored ? `Network fee sponsored by ${shortAddress(state.payment.sponsorAccount)}` : "Network fee paid by the sender"}</small>}
                                 {state.receipt.settlement?.ccdExplorerUrl && (
                                   <a href={state.receipt.settlement.ccdExplorerUrl} target="_blank" rel="noreferrer">View settlement</a>
                                 )}
@@ -1393,7 +1422,7 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                   {state.busy ? "Opening Concordium Wallet…" : "Review & approve in Wallet"}
                                   {!state.busy && <ChatIcon name="arrow" size={15} />}
                                 </button>
-                                <p className="agent-chat-action-footnote">Wallet shows the exact payment and any fee before you approve.</p>
+                                <p className="agent-chat-action-footnote">{state.quote.sponsored ? "The sponsor covers the network fee; Wallet still asks you to approve the CCD service payment." : "Wallet shows the exact payment and network fee before you approve."}</p>
                               </>
                             ) : (
                               <div className="agent-chat-action-buttons">

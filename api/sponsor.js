@@ -62,7 +62,9 @@ export function createSponsorService({
 
       return {
         sponsoredTransaction: Transaction.toJSON(sponsoredTx),
-        sponsorAccount: creds.sponsorAccount.address,
+        sponsorAccount: typeof creds.sponsorAccount === "string"
+          ? AccountAddress.toBase58(AccountAddress.fromBase58(creds.sponsorAccount))
+          : AccountAddress.toBase58(creds.sponsorAccount),
       };
     },
   };
