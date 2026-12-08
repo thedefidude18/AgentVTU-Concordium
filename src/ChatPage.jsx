@@ -345,9 +345,6 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onOpenServic
               </button>
             </div>
           </form>
-          <p className="agent-chat-disclaimer">
-            Messages and relevant tool results are processed by OpenRouter.
-          </p>
         </div>
       </div>
     </section>
