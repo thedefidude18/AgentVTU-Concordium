@@ -7,6 +7,7 @@ import { fulfillWithVtpass, getVtpassVariations, prepareVtpassCheckout, requeryV
 import {
   buildPaymentRequiredChallenge,
   buildPaymentResponseHeader,
+  buildSponsoredX402Transaction,
   ngnToMicroCcd,
   parsePaymentSignatureHeader,
   verifyAndSettleConcordiumPayment,
@@ -94,6 +95,68 @@ export function createVtuPurchaseService({
         },
         fulfillment,
         alreadyFulfilled: false,
+      };
+    },
+
+    async prepareSponsoredWalletPayment({ userId, ownerAccount, agentId, orderId }) {
+      const user = ownerAccount ? await store.getUserByAccount(ownerAccount) : await store.getUserById(userId);
+      if (!user || user.id !== userId || user.concordium_account !== ownerAccount) {
+        throw new HttpError(403, "PAYMENT_OWNER_MISMATCH", "The signed-in Concordium account does not own this checkout.");
+      }
+      const order = await store.getVtuOrder(orderId);
+      if (!order || order.user_id !== user.id || order.agent_id !== agentId) {
+        throw new HttpError(404, "ORDER_NOT_FOUND", "That checkout order does not belong to this account and agent.");
+      }
+      if (order.payment_status !== "PAYMENT_REQUIRED" || order.tx_hash) {
+        throw new HttpError(409, "ORDER_NOT_PAYABLE", "This order is no longer waiting for payment. Request a fresh quote if needed.");
+      }
+
+      const capability = SERVICE_CAPABILITY_MAP[order.service_id];
+      if (!capability) throw new HttpError(400, "SERVICE_NOT_CONNECTED", "This service has no live fulfillment integration.");
+      const { agent } = await enforceAgentVerification({
+        authenticatedUserId: user.id,
+        authenticatedOwnerAccount: ownerAccount,
+        agentId: order.agent_id,
+        capability,
+        amountNgn: Number(order.amount_ngn),
+      });
+      const recipientAgent = order.service_details_json?.recipientAgent;
+      if (recipientAgent) {
+        if (!agent.permissions_json?.allowedCapabilities?.includes("agent_to_agent")) {
+          throw new HttpError(403, "CHAT_A2A_CAPABILITY_REQUIRED", "The sending agent needs agent-to-agent permission for this recipient.");
+        }
+        const currentRecipient = await verifyRecipientAgent(recipientAgent.badgeAddress);
+        if (
+          currentRecipient.network !== "testnet"
+          || currentRecipient.status !== "Active"
+          || currentRecipient.verified !== true
+          || currentRecipient.ownerAccount !== recipientAgent.ownerAccount
+        ) {
+          throw new HttpError(403, "RECIPIENT_AGENT_NOT_ACTIVE", "The recipient agent is no longer verified as active. Prepare a fresh Chat action.");
+        }
+      }
+
+      const { challenge } = createPaymentChallenge({
+        orderId: order.id,
+        amountMicroCcd: order.amount_micro_ccd,
+        resourceUrl: "/api/vtu-purchase",
+        description: `${agent.name}: ${order.provider} ${order.service_id} (₦${order.amount_ngn})`,
+        senderAccount: ownerAccount,
+      });
+      const requirement = challenge.accepts?.[0];
+      if (!requirement) throw new HttpError(503, "X402_QUOTE_UNAVAILABLE", "A current x402 payment quote could not be rebuilt. Request a fresh quote.");
+      const prepared = await buildSponsoredX402Transaction({
+        senderAccount: ownerAccount,
+        requirement,
+        orderId: order.id,
+      });
+      return {
+        orderId: order.id,
+        requirement,
+        resource: challenge.resource,
+        sponsorAccount: prepared.sponsorAccount,
+        payTo: prepared.payTo,
+        signableTransaction: prepared.signableTransaction,
       };
     },
 
@@ -393,6 +456,15 @@ export default async function handler(req, res) {
 
     if (req.method === "POST") {
       const body = await readJsonBody(req);
+      if (body.action === "prepareSponsoredWalletPayment") {
+        const result = await service.prepareSponsoredWalletPayment({
+          userId: body.userId,
+          ownerAccount: body.ownerAccount,
+          agentId: body.agentId,
+          orderId: body.orderId,
+        });
+        return json(res, 200, result);
+      }
       if (body.action === "requeryFulfillment") {
         const result = await service.requeryOrder({
           userId: body.userId,

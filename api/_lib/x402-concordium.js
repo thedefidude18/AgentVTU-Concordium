@@ -2,11 +2,15 @@ import {
   AccountAddress,
   buildAccountSigner,
   buildBasicAccountSigner,
+  CcdAmount,
   ConcordiumGRPCWebClient,
+  DataBlob,
   parseWallet,
+  Transaction,
   TransactionHash,
   TransactionKindString,
   TransactionSummaryType,
+  TransactionExpiry,
 } from "@concordium/web-sdk";
 import {
   CONCORDIUM_TESTNET_CAIP2,
@@ -141,6 +145,78 @@ export function buildPaymentRequiredChallenge({ orderId, amountMicroCcd, resourc
   return { challenge, headerValue };
 }
 
+function toJsonSafe(value) {
+  if (typeof value === "bigint") return value.toString();
+  if (Array.isArray(value)) return value.map(toJsonSafe);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, toJsonSafe(child)]));
+  }
+  return value;
+}
+
+export async function buildSponsoredX402Transaction({ senderAccount, requirement, orderId }) {
+  const payTo = getTreasuryAccount();
+  const { sponsorAccount, sponsorSigner } = getSponsorCredentialsFromEnv();
+  if (
+    !senderAccount
+    || requirement?.scheme !== "exact"
+    || requirement?.network !== CONCORDIUM_TESTNET_NETWORK
+    || requirement?.asset !== "CCD"
+    || requirement?.payTo !== payTo
+    || requirement?.extra?.feePayer !== sponsorAccount
+    || requirement?.extra?.orderId !== orderId
+    || !/^\d+$/.test(String(requirement?.amount || ""))
+    || !Number.isInteger(requirement?.maxTimeoutSeconds)
+    || requirement.maxTimeoutSeconds <= 5
+    || requirement.maxTimeoutSeconds > X402_MAX_TIMEOUT_SECONDS
+  ) {
+    throw new HttpError(400, "X402_REQUIREMENTS_MISMATCH", "The sponsored wallet transaction does not match the current x402 quote.");
+  }
+  if (senderAccount === payTo || senderAccount === sponsorAccount || sponsorAccount === payTo) {
+    throw new HttpError(503, "X402_ACCOUNT_CONFIGURATION_INVALID", "The sender, treasury, and Concordium fee sponsor must be separate accounts.");
+  }
+
+  let sender;
+  let recipient;
+  let sponsor;
+  try {
+    sender = AccountAddress.fromBase58(senderAccount);
+    recipient = AccountAddress.fromBase58(payTo);
+    sponsor = AccountAddress.fromBase58(sponsorAccount);
+  } catch {
+    throw new HttpError(503, "X402_ACCOUNT_CONFIGURATION_INVALID", "A Concordium account in the sponsored checkout is invalid.");
+  }
+
+  const client = new ConcordiumGRPCWebClient(TESTNET_GRPC_URL, TESTNET_GRPC_PORT);
+  const nonceResult = await client.getNextAccountNonce(sender);
+  if (typeof nonceResult?.nonce?.value !== "bigint") {
+    throw new HttpError(503, "X402_NONCE_UNAVAILABLE", "Could not prepare a sponsored Concordium transaction. Try requesting a fresh quote.");
+  }
+
+  const memo = new DataBlob(new TextEncoder().encode(`x402:${orderId}`).buffer);
+  const transaction = Transaction.transfer(
+    { amount: CcdAmount.fromMicroCcd(BigInt(requirement.amount)), toAddress: recipient },
+    memo,
+  )
+    .addMetadata({
+      sender,
+      nonce: nonceResult.nonce,
+      expiry: TransactionExpiry.fromEpochSeconds(
+        Math.floor(Date.now() / 1000) + Math.min(requirement.maxTimeoutSeconds || X402_MAX_TIMEOUT_SECONDS, X402_MAX_TIMEOUT_SECONDS) - 5,
+      ),
+    })
+    .addSponsor(sponsor)
+    .build();
+
+  const sponsored = await Transaction.sponsor(transaction, sponsorSigner);
+  return {
+    sponsorAccount,
+    payTo,
+    orderId,
+    signableTransaction: toJsonSafe(Transaction.toJSON(sponsored)),
+  };
+}
+
 export function buildPaymentResponseHeader(settlement) {
   return Buffer.from(JSON.stringify({
     success: true,
@@ -167,7 +243,7 @@ export function parsePaymentSignatureHeader(rawHeader) {
   }
 }
 
-export async function verifyTestnetTransactionOnChain({ txHash, expectedPayTo, expectedSender, expectedAmountMicroCcd }) {
+export async function verifyTestnetTransactionOnChain({ txHash, expectedPayTo, expectedSender, expectedAmountMicroCcd, expectedSponsorAccount, expectedMemo }) {
   if (typeof txHash !== "string" || !/^[0-9a-f]{64}$/i.test(txHash.trim())) {
     throw new HttpError(400, "INVALID_TX_HASH", "Provide a valid 64-character hex Concordium transaction hash.");
   }
@@ -203,6 +279,10 @@ export async function verifyTestnetTransactionOnChain({ txHash, expectedPayTo, e
   if (expectedSender && actualSender !== expectedSender) {
     throw new HttpError(403, "PAYMENT_SENDER_MISMATCH", "Transaction sender does not match the verified agent owner.");
   }
+  const actualSponsor = getAccountAddress(summary.sponsor?.sponsor);
+  if (expectedSponsorAccount && actualSponsor !== expectedSponsorAccount) {
+    throw new HttpError(403, "PAYMENT_SPONSOR_MISMATCH", "This Concordium transaction was not sponsored by the quoted fee payer.");
+  }
   const transfer = summary.transfer;
   const actualRecipient = getAccountAddress(transfer?.to);
   if (!transfer || !actualRecipient) {
@@ -217,8 +297,11 @@ export async function verifyTestnetTransactionOnChain({ txHash, expectedPayTo, e
   } catch {
     throw new HttpError(402, "PAYMENT_REJECTED_ON_CHAIN", "The Concordium transfer amount could not be read.");
   }
-  if (paidMicroCcd < BigInt(expectedAmountMicroCcd)) {
-    throw new HttpError(402, "PAYMENT_INSUFFICIENT", `Paid ${paidMicroCcd} microCCD, expected at least ${expectedAmountMicroCcd}.`);
+  if (expectedMemo && summary.memo?.memo !== expectedMemo) {
+    throw new HttpError(402, "PAYMENT_MEMO_MISMATCH", "The Concordium payment is not linked to this checkout order.");
+  }
+  if (expectedMemo ? paidMicroCcd !== BigInt(expectedAmountMicroCcd) : paidMicroCcd < BigInt(expectedAmountMicroCcd)) {
+    throw new HttpError(402, "PAYMENT_AMOUNT_MISMATCH", `Paid ${paidMicroCcd} microCCD, expected ${expectedMemo ? "exactly " : "at least "}${expectedAmountMicroCcd}.`);
   }
 
   return {
@@ -268,6 +351,23 @@ export async function verifyAndSettleConcordiumPayment({
     payTo,
     feePayer: sponsorAccount,
   });
+  if (typeof paymentPayload.payload.transactionHash === "string") {
+    const orderMemo = Buffer.from(`x402:${expectedOrderId}`, "utf8").toString("hex");
+    const onChainSettlement = await verifyTestnetTransactionOnChain({
+      txHash: paymentPayload.payload.transactionHash,
+      expectedPayTo: payTo,
+      expectedSender,
+      expectedAmountMicroCcd,
+      expectedSponsorAccount: sponsorAccount,
+      expectedMemo: orderMemo,
+    });
+    return {
+      ...onChainSettlement,
+      payer: expectedSender,
+      sponsorAccount,
+      settlementMode: "x402-v2-wallet-approved-sponsored-transfer",
+    };
+  }
   const verification = await scheme.verify(paymentPayload, requirements);
   if (!verification.isValid) {
     throw new HttpError(402, "X402_PAYMENT_INVALID", verification.invalidMessage || verification.invalidReason || "The x402 payment payload did not pass Concordium facilitator verification.");
