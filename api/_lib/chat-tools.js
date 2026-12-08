@@ -115,7 +115,7 @@ export const CHAT_TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "prepare_commerce_action",
-      description: "Prepare a real VTpass Sandbox airtime, data, electricity, cable TV, or internet checkout draft using the signed-in user's selected sending agent. The selected agent is the sender; the service recipient phone/account is normally a customer, not an agent. Omit recipientAgentId for ordinary purchases, including when the user picks a specific sending agent. Set recipientAgentId only when the user explicitly requests service for a different registered agent; the sender then needs the agent_to_agent capability. Verify that recipient agent and provide its exact id, name, or badge. The user must confirm the exact service recipient identifier in the in-chat review card before a CCD quote can be requested. For data, cable, and internet, first call get_service_catalog and ask the user to choose one returned plan; pass its exact variationCode and amountNgn. For electricity include meterType and contactPhone. For cable include contactPhone. For Smile internet include the accountId returned by verification and a contactPhone. Only ACTIVE registered agents with the correct capability are eligible. This never creates an order, charges funds, or fulfills a purchase.",
+      description: "Prepare a real VTpass Sandbox airtime, data, electricity, cable TV, or internet checkout draft using the signed-in user's selected sending agent. The selected agent is the sender; the service recipient phone/account is normally a customer, not an agent. Omit recipientAgentId for ordinary purchases, including when the user picks a specific sending agent. Set recipientAgentId only when the user explicitly requests service for a different registered agent; the sender then needs the agent_to_agent capability. Verify that recipient agent and provide its exact id, name, or badge. The user must confirm the exact service recipient identifier in the in-chat review card before a CCD quote can be requested. For data, cable, and internet, use the current get_service_catalog result; pass its exact variationCode, variationName, and amountNgn, never an amount parsed from the plan title. For electricity include meterType and contactPhone. For cable include contactPhone. For Smile internet include the accountId returned by verification and a contactPhone. Only ACTIVE registered agents with the correct capability are eligible. This never creates an order, charges funds, or fulfills a purchase.",
       parameters: {
         type: "object",
         properties: {
@@ -126,6 +126,7 @@ export const CHAT_TOOL_DEFINITIONS = [
           recipient: { type: "string", minLength: 3, maxLength: 100 },
           amountNgn: { type: "integer", minimum: 50, maximum: 50000 },
           variationCode: { type: "string", minLength: 1, maxLength: 80 },
+          variationName: { type: "string", minLength: 1, maxLength: 160 },
           meterType: { type: "string", enum: ["prepaid", "postpaid"] },
           contactPhone: { type: "string", minLength: 10, maxLength: 14 },
           accountId: { type: "string", minLength: 3, maxLength: 40 },

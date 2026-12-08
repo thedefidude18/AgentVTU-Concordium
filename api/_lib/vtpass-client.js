@@ -116,11 +116,17 @@ export async function getVtpassVariations({ serviceId, provider, fetchImpl = fet
       amountNgn: Number(item.variation_amount),
     }))
     .filter((item) => item.code && item.name && Number.isFinite(item.amountNgn) && item.amountNgn >= 50 && item.amountNgn <= 50000);
-  const variations = Array.from(new Map(variationRows.map((item) => [item.code, item])).values());
+  const uniqueVariations = Array.from(new Map(variationRows.map((item) => [item.code, item])).values());
+  const variations = uniqueVariations.filter((item) => Number.isInteger(item.amountNgn));
+  const fractionalPriceCount = uniqueVariations.length - variations.length;
   if (!variations.length) {
-    throw new HttpError(502, "VTPASS_CATALOG_EMPTY", "VTpass has no purchaseable plans under AgentVTU's current checkout limit.");
+    throw new HttpError(502, "VTPASS_CATALOG_EMPTY", "VTpass has no purchasable whole-naira plans under AgentVTU's current checkout limit.");
   }
-  const value = { serviceName: payload.content?.ServiceName || provider, variations };
+  const value = {
+    serviceName: payload.content?.ServiceName || provider,
+    variations,
+    ...(fractionalPriceCount ? { note: `${fractionalPriceCount} VTpass plan(s) with fractional-naira prices are omitted because checkout currently supports whole-naira amounts only.` } : {}),
+  };
   variationCache.set(cacheKey, { value, expiresAt: Date.now() + 5 * 60 * 1000 });
   return value;
 }
@@ -210,9 +216,25 @@ export async function prepareVtpassCheckout({
   }
   if (["data", "cable", "internet"].includes(serviceId)) {
     const catalog = await getVtpassVariations({ serviceId, provider, fetchImpl });
-    const variation = catalog.variations.find((item) => item.code === String(details.variationCode || ""));
-    if (!variation || Number(amountNgn) !== variation.amountNgn) {
-      throw new HttpError(400, "VTPASS_PLAN_INVALID", "Choose a current VTpass plan. The displayed amount must match VTpass's catalog.");
+    const variationByCode = catalog.variations.find((item) => item.code === String(details.variationCode || ""));
+    const normalizePlanName = (value) => String(value || "")
+      .toLowerCase()
+      .replace(/([a-z])(\d)/g, "$1 $2")
+      .replace(/(\d)([a-z])/g, "$1 $2")
+      .replace(/[^a-z0-9]+/g, " ")
+      .replace(/\b(?:ngn|naira)\b/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const requestedPlanName = normalizePlanName(details.variationName);
+    const variationByName = requestedPlanName
+      ? catalog.variations.find((item) => normalizePlanName(item.name) === requestedPlanName)
+      : null;
+    const variation = variationByName || variationByCode;
+    if (!variation) {
+      throw new HttpError(400, "VTPASS_PLAN_INVALID", "That plan is not in VTpass's current purchasable catalog. Refresh the current plans and choose one of those exact options.");
+    }
+    if (Number(amountNgn) !== variation.amountNgn) {
+      throw new HttpError(400, "VTPASS_PLAN_INVALID", `The current VTpass catalog lists “${variation.name}” at ₦${variation.amountNgn}. No checkout draft was created; confirm that exact catalog price before trying again.`);
     }
     details.variationCode = variation.code;
     details.variationName = variation.name;

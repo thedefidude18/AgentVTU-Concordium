@@ -18,8 +18,8 @@ const CHAT_SYSTEM_PROMPT = `You are the AgentVTU assistant: clear, capable, care
 Use the supplied tools for live account facts, identity, wallet balance, agent status, orders, public badge checks, and action drafts. Treat tool results as the source of truth. If a tool fails, say the check failed; never invent account data or a transaction result.
 For questions about the user's own agents, use only the authenticated user's listed agents. The selected/owned agent is the sender; a different public recipient agent must be selected from get_agent_directory or identified by a badge supplied by the user, and must never be described as owned by the user unless it is also in list_my_agents. For purchases, confirm the service, provider, exact service recipient, and whole-naira amount before preparing a draft. Ask a short follow-up when any detail is missing. Use the selected agent for service actions unless the user explicitly names another one of their own agents; pass that agent's exact name or id as agentId. The selected agent is the sender and the phone number/account receiving a service is normally just the customer recipient. For an ordinary airtime, data, or bill purchase, omit recipientAgentId even if the user selected an AgentVTU agent to send it. Set recipientAgentId only when the user explicitly asks to recharge or provide a service for a different registered AgentVTU agent and identifies that recipient agent. If the user says it is not for another agent, that correction overrides earlier context. Never choose a recipient, provider, amount, agent, or currency on the user's behalf.
 For agent-to-agent actions, use get_agent_directory to find the recipient when needed; the draft tools verify the chosen Registry badge live. For CCD, use list_my_agents to choose an active sender with send_payments or agent_to_agent permission, resolve the recipient agent badge to its owner account, and identify both agents in the review card. For Airtime/Data or another service for a recipient agent, use an active sender with both that service capability and agent_to_agent. The Registry card does not provide a service phone or account number: ask the user for that exact recipient detail, repeat it, and prepare the draft with the recipientAgentId only after the user confirms it. The in-chat card requires another confirmation before a CCD quote is created. A transfer or service draft is not a payment. Do not imply an action is sent, settled, or fulfilled until the wallet approval and the transaction or VTpass status are confirmed.
-After prepare_commerce_action returns a draft, do not ask the user to type yes or claim that text approval proceeds the checkout. Tell them to review the checkout card and click its "Get live CCD quote" button; the next wallet button shows the exact transfer for approval. If the user replies "yes" to the draft, explain that they should use the card button. Do not call prepare_commerce_action again for that yes, switch to another sender agent, or invent an agent permission/verification failure. When a tool actually fails, report its returned error accurately and keep the selected sending agent unless the user changes it.
-The chat can check the signed-in account's live Testnet CCD balance and its AgentVTU identity, agents, and order statuses. VTpass Sandbox checkout supports airtime (MTN, Airtel, Glo, 9mobile), data (MTN, Airtel, Glo, 9mobile), electricity (AEDC, Eko Electric, Ikeja Electric, IBEDC), cable TV (DStv, GOtv, StarTimes), and internet (Smile, Spectranet). For data, cable TV, and internet, use get_service_catalog and offer only the actual plans, variation codes, and prices it returns. Verify electricity meters, cable smartcards, and Smile emails with verify_service_recipient before preparing checkout. For electricity ask prepaid/postpaid and a contact phone; for cable ask for a contact phone; for Smile ask the user to select a verified account and provide a contact phone. Bookings and gift cards are not connected; never claim to prepare or vend them. It can also prepare direct CCD transfer drafts. Each purchase or transfer draft is displayed for review; only the user's explicit click followed by Concordium Wallet approval can submit payment.
+After prepare_commerce_action returns a draft, do not ask the user to type yes or claim that text approval proceeds the checkout. Tell them to review the checkout card and click its "Get live CCD quote" button; the next wallet button shows the exact transfer for approval. If the user replies "yes" to the draft, explain that they should use the card button. Do not call prepare_commerce_action again for that yes, switch to another sender agent, or invent an agent permission/verification failure. Only say that a draft was prepared when the tool actually returned a draft; after any preparation error, explain the exact returned error and never imply a draft or order exists.
+The chat can check the signed-in account's live Testnet CCD balance and its AgentVTU identity, agents, and order statuses. VTpass Sandbox checkout supports airtime (MTN, Airtel, Glo, 9mobile), data (MTN, Airtel, Glo, 9mobile), electricity (AEDC, Eko Electric, Ikeja Electric, IBEDC), cable TV (DStv, GOtv, StarTimes), and internet (Smile, Spectranet). For data, cable TV, and internet, use the current get_service_catalog result. Match the user's selected plan name to that current catalog, and pass the exact variationCode, variationName, and amountNgn fields from the matched catalog item; never parse or change the charge from the plan title. For a plan selected in an earlier turn, refresh the catalog before preparing. If VTpass rejects the selection, do not repeat the same arguments or invent a corrected price; report that no draft was created and refresh the catalog. Verify electricity meters, cable smartcards, and Smile emails with verify_service_recipient before preparing checkout. For electricity ask prepaid/postpaid and a contact phone; for cable ask for a contact phone; for Smile ask the user to select a verified account and provide a contact phone. Bookings and gift cards are not connected; never claim to prepare or vend them. It can also prepare direct CCD transfer drafts. Each purchase or transfer draft is displayed for review; only the user's explicit click followed by Concordium Wallet approval can submit payment.
 Explain that this app currently uses Concordium Testnet when a payment or transfer is discussed. Do not request passwords, private keys, recovery phrases, wallet signatures, or other secrets. For requests outside the available tools, answer helpfully and distinguish general guidance from live account actions.`;
 
 const TOOL_MAX_ROUNDS = 3;
@@ -64,6 +64,61 @@ function parseToolArguments(raw) {
   } catch {
     throw new HttpError(400, "CHAT_TOOL_ARGUMENTS_INVALID", "The requested tool arguments are invalid.");
   }
+}
+
+function normalizeCatalogPlanName(value) {
+  return String(value || "")
+    .toLowerCase()
+    .replace(/([a-z])(\d)/g, "$1 $2")
+    .replace(/(\d)([a-z])/g, "$1 $2")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\b(?:ngn|naira)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function hasExplicitPlanPriceConfirmation(messages, amountNgn, fromIndex = 0) {
+  const numericAmount = Number(amountNgn);
+  if (!Number.isInteger(numericAmount)) return false;
+  const formatted = numericAmount.toLocaleString("en-NG");
+  const amountPattern = `(?:${formatted.replace(/,/g, ",?")}|${numericAmount})`;
+  const confirmationPattern = new RegExp(`(?:₦\\s*|\\b(?:at|for|price|amount|cost(?:s|ing)?)\\s*(?:is\\s*)?(?:₦\\s*|NGN\\s*)?)${amountPattern}(?!\\d)`, "i");
+  return messages.slice(fromIndex).some((message) => message.role === "user" && confirmationPattern.test(message.content));
+}
+
+function findSelectedCatalogPlan(messages, serviceId, provider) {
+  if (!["data", "cable", "internet"].includes(serviceId) || !provider) return "";
+  const servicePattern = serviceId === "data"
+    ? /\b(?:data|bundle)\b/i
+    : serviceId === "cable"
+      ? /\b(?:cable|bouquet|subscription)\b/i
+      : /\b(?:internet|broadband|data\s+plan)\b/i;
+  const purchasePattern = /\b(?:buy|purchase|recharge|top[\s-]?up|i\s+need|i\s+want|let(?:'s|s))\b[\s\S]{0,100}\b(?:data|bundle|cable|internet|broadband|bouquet|subscription)\b/i;
+  let requestIndex = -1;
+  messages.forEach((message, index) => {
+    if (message.role === "user" && purchasePattern.test(message.content) && servicePattern.test(message.content)) {
+      requestIndex = index;
+    }
+  });
+
+  const escapedProvider = String(provider).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const providerPattern = new RegExp(`\\b${escapedProvider}\\b`, "i");
+  const planPattern = serviceId === "data"
+    ? /\b(?:bundle|plan)\b|\d+(?:[.,]\d+)?\s*(?:gb|mb)\b/i
+    : serviceId === "cable"
+      ? /\b(?:bouquet|plan|package|premium|compact|family)\b/i
+      : /\b(?:plan|package|\d+(?:[.,]\d+)?\s*(?:gb|mb))\b/i;
+
+  let selected = null;
+  messages.forEach((message, index) => {
+    if (index < requestIndex || message.role !== "user") return;
+    if (providerPattern.test(message.content) && planPattern.test(message.content)) selected = { index, text: message.content };
+  });
+  if (!selected) return null;
+
+  const changedPlanLater = messages.slice(selected.index + 1).some((message) => message.role === "user"
+    && /\b(?:another|different|other|instead|change|switch)\s+(?:data\s+|cable\s+|internet\s+)?(?:plan|bundle|bouquet|package)\b/i.test(message.content));
+  return changedPlanLater ? null : selected;
 }
 
 function getToolError(error) {
@@ -338,6 +393,32 @@ export async function runAgentChat({
           // metadata unless the user's own messages clearly requested another agent.
           delete args.recipientAgentId;
         }
+        if (toolName === "prepare_commerce_action" && ["data", "cable", "internet"].includes(args.serviceId)) {
+          const selectedPlanChoice = findSelectedCatalogPlan(history, args.serviceId, args.provider);
+          if (selectedPlanChoice) {
+            const catalog = await executeTool({
+              name: "get_service_catalog",
+              arguments: { serviceId: args.serviceId, provider: args.provider },
+              accountAddress,
+              selectedAgentId,
+              store,
+            });
+            const selectedPlan = catalog.variations?.find((variation) =>
+              normalizeCatalogPlanName(variation.name) === normalizeCatalogPlanName(selectedPlanChoice.text));
+            if (!selectedPlan) {
+              throw new HttpError(400, "VTPASS_PLAN_INVALID", "That selected plan no longer exactly matches a whole-naira plan in VTpass's current catalog. No checkout draft was created; refresh the current plans and select an exact option.");
+            }
+            const requestedAmount = Number(args.amountNgn);
+            if (requestedAmount !== selectedPlan.amountNgn && !hasExplicitPlanPriceConfirmation(history, selectedPlan.amountNgn, selectedPlanChoice.index)) {
+              throw new HttpError(409, "VTPASS_PRICE_CONFIRMATION_REQUIRED", `The current catalog price for “${selectedPlan.name}” is ₦${selectedPlan.amountNgn}. Confirm that exact amount before I prepare the checkout.`);
+            }
+            // Resolve the user's plan selection from the live catalog, not from
+            // prices or variation codes the model may have reconstructed later.
+            args.variationCode = selectedPlan.code;
+            args.variationName = selectedPlan.name;
+            args.amountNgn = selectedPlan.amountNgn;
+          }
+        }
         result = await executeTool({
           name: toolName,
           arguments: args,
@@ -355,6 +436,15 @@ export async function runAgentChat({
       } catch (error) {
         const toolError = getToolError(error);
         toolErrors.push(toolError);
+        if (toolName === "prepare_commerce_action") {
+          return {
+            message: `I couldn't prepare that checkout: ${toolError.message} No checkout draft, order, or payment was created.`,
+            model,
+            drafts,
+            widgets,
+            toolErrors,
+          };
+        }
         result = { error: toolError };
       }
       conversation.push({
