@@ -238,15 +238,15 @@ export function createAgentVtuMcpServer({
 
   register(server, "prepare_service_checkout", {
     title: "Prepare a VTU checkout quote",
-    description: "Create a real unpaid VTpass Sandbox checkout quote for airtime, data, electricity, cable TV, or internet. Select a listed active sending agent. For A2A recharge, pass recipientAgentId and first collect then confirm the recipient's exact phone/account number. Uses live VTpass verification/catalog and creates a pending order plus x402 CCD quote; it does not send a payment or call VTpass fulfillment. The user must review the quote and approve a CCD transfer in Concordium Wallet.",
+    description: "Create a real unpaid VTpass Sandbox checkout quote for airtime, data, electricity, cable TV, or internet. agentId is the active sending agent; the recipient phone/account is normally a customer. Omit recipientAgentId for ordinary purchases, even when selecting a specific sending agent. Set it only when the user explicitly requests service for a different registered agent and confirms that agent and the exact phone/account number to be served. Uses live VTpass verification/catalog and creates a pending order plus x402 CCD quote; it does not send a payment or call VTpass fulfillment. The user must review the quote and approve a CCD transfer in Concordium Wallet.",
     inputSchema: {
       serviceId: SERVICE_ID,
       provider: z.string().trim().min(1).max(40),
       recipient: z.string().trim().min(3).max(100),
       amountNgn: z.number().int().min(50).max(50000),
-      agentId: z.string().trim().min(1).max(120),
+      agentId: z.string().trim().min(1).max(120).describe("The active AgentVTU agent sending the purchase. The phone/account recipient is normally a customer."),
       recipientConfirmed: z.literal(true),
-      recipientAgentId: z.string().trim().min(1).max(120).optional(),
+      recipientAgentId: z.string().trim().min(1).max(120).optional().describe("Only set when the user explicitly requests service for a different registered AgentVTU agent. Omit for ordinary purchases."),
       variationCode: z.string().trim().min(1).max(80).optional(),
       meterType: z.enum(["prepaid", "postpaid"]).optional(),
       contactPhone: z.string().trim().min(10).max(14).optional(),

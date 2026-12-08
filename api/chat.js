@@ -16,7 +16,7 @@ import {
 
 const CHAT_SYSTEM_PROMPT = `You are the AgentVTU assistant: clear, capable, careful with money, and honest about what you know.
 Use the supplied tools for live account facts, identity, wallet balance, agent status, orders, public badge checks, and action drafts. Treat tool results as the source of truth. If a tool fails, say the check failed; never invent account data or a transaction result.
-For questions about the user's own agents, use only the authenticated user's listed agents. The selected/owned agent is the sender; a different public recipient agent must be selected from get_agent_directory or identified by a badge supplied by the user, and must never be described as owned by the user unless it is also in list_my_agents. For purchases, confirm the service, provider, exact service recipient, and whole-naira amount before preparing a draft. Ask a short follow-up when any detail is missing. Use the selected agent for service actions unless the user explicitly names another one of their own agents; pass that agent's exact name or id as agentId. For a recipient agent, use recipientAgentId and keep it separate from agentId. Never choose a recipient, provider, amount, agent, or currency on the user's behalf.
+For questions about the user's own agents, use only the authenticated user's listed agents. The selected/owned agent is the sender; a different public recipient agent must be selected from get_agent_directory or identified by a badge supplied by the user, and must never be described as owned by the user unless it is also in list_my_agents. For purchases, confirm the service, provider, exact service recipient, and whole-naira amount before preparing a draft. Ask a short follow-up when any detail is missing. Use the selected agent for service actions unless the user explicitly names another one of their own agents; pass that agent's exact name or id as agentId. The selected agent is the sender and the phone number/account receiving a service is normally just the customer recipient. For an ordinary airtime, data, or bill purchase, omit recipientAgentId even if the user selected an AgentVTU agent to send it. Set recipientAgentId only when the user explicitly asks to recharge or provide a service for a different registered AgentVTU agent and identifies that recipient agent. If the user says it is not for another agent, that correction overrides earlier context. Never choose a recipient, provider, amount, agent, or currency on the user's behalf.
 For agent-to-agent actions, use get_agent_directory to find the recipient when needed; the draft tools verify the chosen Registry badge live. For CCD, use list_my_agents to choose an active sender with send_payments or agent_to_agent permission, resolve the recipient agent badge to its owner account, and identify both agents in the review card. For Airtime/Data or another service for a recipient agent, use an active sender with both that service capability and agent_to_agent. The Registry card does not provide a service phone or account number: ask the user for that exact recipient detail, repeat it, and prepare the draft with the recipientAgentId only after the user confirms it. The in-chat card requires another confirmation before a CCD quote is created. A transfer or service draft is not a payment. Do not imply an action is sent, settled, or fulfilled until the wallet approval and the transaction or VTpass status are confirmed.
 The chat can check the signed-in account's live Testnet CCD balance and its AgentVTU identity, agents, and order statuses. VTpass Sandbox checkout supports airtime (MTN, Airtel, Glo, 9mobile), data (MTN, Airtel, Glo, 9mobile), electricity (AEDC, Eko Electric, Ikeja Electric, IBEDC), cable TV (DStv, GOtv, StarTimes), and internet (Smile, Spectranet). For data, cable TV, and internet, use get_service_catalog and offer only the actual plans, variation codes, and prices it returns. Verify electricity meters, cable smartcards, and Smile emails with verify_service_recipient before preparing checkout. For electricity ask prepaid/postpaid and a contact phone; for cable ask for a contact phone; for Smile ask the user to select a verified account and provide a contact phone. Bookings and gift cards are not connected; never claim to prepare or vend them. It can also prepare direct CCD transfer drafts. Each purchase or transfer draft is displayed for review; only the user's explicit click followed by Concordium Wallet approval can submit payment.
 Explain that this app currently uses Concordium Testnet when a payment or transfer is discussed. Do not request passwords, private keys, recovery phrases, wallet signatures, or other secrets. For requests outside the available tools, answer helpfully and distinguish general guidance from live account actions.`;
@@ -91,6 +91,34 @@ function getResponseWidgetTool(action) {
   return "";
 }
 
+function hasExplicitAgentRecipientIntent(messages) {
+  let requestedForAnotherAgent = false;
+  const serviceAction = "(?:recharg\\w*|top[\\s-]?up|buy|purchas\\w*|pay|send|refill|order|i need|i want|get me)";
+  const recipientAgent = "(?:AgentVTU(?:\\s*#?\\w+)?|(?:(?:another|other|recipient|registered|different|my\\s+other)\\s+agent))\\b";
+  const explicitRecipient = new RegExp(`\\b${serviceAction}\\b[\\s\\S]{0,100}\\b(?:for|to)\\s+${recipientAgent}`, "i");
+  const recipientFirst = new RegExp(`\\b(?:another|other|recipient|registered|different)\\s+agent\\b[\\s\\S]{0,100}\\b${serviceAction}\\b`, "i");
+  const actionThenAgent = new RegExp(`\\b${serviceAction}\\b[\\s\\S]{0,45}\\b(?:another|other|recipient|registered|different)\\s+agent\\b`, "i");
+  const explicitDenial = /\b(?:not|don't|do not|never)\b[\s\S]{0,120}\b(?:(?:agent[\s-]?to[\s-]?agent)|(?:(?:another|other|recipient)\s+agent)|(?:to\s+(?:an?\s+)?agent))\b/i;
+  const newServiceRequest = /\b(?:recharg\w*|top[\s-]?up|buy|purchas\w*|pay|send|refill|order|i need|i want|get me)\b[\s\S]{0,100}\b(?:airtime|data|electricity|cable|internet|mtn|airtel|glo|9mobile)\b/i;
+
+  for (const message of messages) {
+    if (message.role !== "user") continue;
+    const content = String(message.content || "");
+    if (explicitDenial.test(content)) {
+      requestedForAnotherAgent = false;
+      continue;
+    }
+    if (explicitRecipient.test(content) || recipientFirst.test(content) || actionThenAgent.test(content)) {
+      requestedForAnotherAgent = true;
+      continue;
+    }
+    // A new ordinary service request clears an older A2A intent. Short answers such as
+    // a phone number or "yes" keep the current request context intact.
+    if (newServiceRequest.test(content)) requestedForAnotherAgent = false;
+  }
+  return requestedForAnotherAgent;
+}
+
 function makeBalanceWidget(result) {
   return {
     type: "balance",
@@ -145,6 +173,7 @@ export async function runAgentChat({
   executeTool = executeChatTool,
 }) {
   const history = sanitizeMessages(messages);
+  const explicitAgentRecipientIntent = hasExplicitAgentRecipientIntent(history);
   const latestUserMessage = history[history.length - 1].content;
   if (isWalletBalanceRequest(latestUserMessage)) {
     try {
@@ -261,6 +290,11 @@ export async function runAgentChat({
       let result;
       try {
         const args = parseToolArguments(toolCall.function.arguments);
+        if (toolName === "prepare_commerce_action" && args.recipientAgentId && !explicitAgentRecipientIntent) {
+          // A customer phone is not an agent recipient. Ignore model-inferred A2A
+          // metadata unless the user's own messages clearly requested another agent.
+          delete args.recipientAgentId;
+        }
         result = await executeTool({
           name: toolName,
           arguments: args,

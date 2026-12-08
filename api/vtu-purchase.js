@@ -70,7 +70,7 @@ export function createVtuPurchaseService({
         serviceDetails?.recipientAgent
         && !agent.permissions_json?.allowedCapabilities?.includes("agent_to_agent")
       ) {
-        throw new HttpError(403, "CHAT_A2A_CAPABILITY_REQUIRED", "The sending agent needs the agent_to_agent permission for an agent-to-agent service checkout.");
+        throw new HttpError(403, "CHAT_A2A_CAPABILITY_REQUIRED", "The selected sending agent needs the agent_to_agent permission only when the service is for a different registered agent.");
       }
 
       // 2. If no x402 PAYMENT-SIGNATURE header, return 402 Payment Required challenge

@@ -115,13 +115,13 @@ export const CHAT_TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "prepare_commerce_action",
-      description: "Prepare a real VTpass Sandbox airtime, data, electricity, cable TV, or internet checkout draft using the signed-in user's selected sending agent. For an agent-to-agent recharge, the sender must also have the agent_to_agent capability; first list and verify the recipient agent, pass its exact id, name, or badge as recipientAgentId, and provide the exact service recipient identifier. The user must confirm that identifier in the in-chat review card before a CCD quote can be requested. For data, cable, and internet, first call get_service_catalog and ask the user to choose one returned plan; pass its exact variationCode and amountNgn. For electricity include meterType and contactPhone. For cable include contactPhone. For Smile internet include the accountId returned by verification and a contactPhone. Only ACTIVE registered agents with the correct capability are eligible. This never creates an order, charges funds, or fulfills a purchase.",
+      description: "Prepare a real VTpass Sandbox airtime, data, electricity, cable TV, or internet checkout draft using the signed-in user's selected sending agent. The selected agent is the sender; the service recipient phone/account is normally a customer, not an agent. Omit recipientAgentId for ordinary purchases, including when the user picks a specific sending agent. Set recipientAgentId only when the user explicitly requests service for a different registered agent; the sender then needs the agent_to_agent capability. Verify that recipient agent and provide its exact id, name, or badge. The user must confirm the exact service recipient identifier in the in-chat review card before a CCD quote can be requested. For data, cable, and internet, first call get_service_catalog and ask the user to choose one returned plan; pass its exact variationCode and amountNgn. For electricity include meterType and contactPhone. For cable include contactPhone. For Smile internet include the accountId returned by verification and a contactPhone. Only ACTIVE registered agents with the correct capability are eligible. This never creates an order, charges funds, or fulfills a purchase.",
       parameters: {
         type: "object",
         properties: {
           serviceId: { type: "string", enum: Object.keys(SERVICE_CAPABILITY_MAP) },
-          agentId: { type: "string", minLength: 1, maxLength: 120 },
-          recipientAgentId: { type: "string", minLength: 1, maxLength: 120 },
+          agentId: { type: "string", minLength: 1, maxLength: 120, description: "The user's selected sending agent. This is not the service recipient." },
+          recipientAgentId: { type: "string", minLength: 1, maxLength: 120, description: "Only set when the user explicitly requests service for a different registered AgentVTU agent. Omit for ordinary customer phone/account top-ups." },
           provider: { type: "string", minLength: 1, maxLength: 40 },
           recipient: { type: "string", minLength: 3, maxLength: 100 },
           amountNgn: { type: "integer", minimum: 50, maximum: 50000 },
@@ -412,9 +412,6 @@ export async function executeChatTool({
     if (!Array.isArray(permissions.allowedCapabilities) || !permissions.allowedCapabilities.includes(capability)) {
       throw new HttpError(403, "CHAT_CAPABILITY_NOT_ALLOWED", "This agent is not permitted to perform that service.");
     }
-    if (args.recipientAgentId && !permissions.allowedCapabilities.includes("agent_to_agent")) {
-      throw new HttpError(403, "CHAT_A2A_CAPABILITY_REQUIRED", "The sending agent needs the agent_to_agent permission for an agent-to-agent service checkout.");
-    }
     const maxAmountNgn = Number(permissions.maxAmountNgn || 0);
     if (amountNgn > maxAmountNgn) {
       throw new HttpError(403, "CHAT_SPENDING_LIMIT_EXCEEDED", `That amount exceeds the agent's ₦${maxAmountNgn} spending limit.`);
@@ -425,6 +422,9 @@ export async function executeChatTool({
       : null;
     if (recipientAgent?.id === agent.id || recipientAgent?.badgeAddress === agent.concordium_registry_token) {
       throw new HttpError(400, "RECIPIENT_AGENT_SELF", "Choose a different agent as the service recipient.");
+    }
+    if (recipientAgent && !permissions.allowedCapabilities.includes("agent_to_agent")) {
+      throw new HttpError(403, "CHAT_A2A_CAPABILITY_REQUIRED", "The selected sending agent needs the agent_to_agent permission only when the service is for a different registered agent.");
     }
     const registry = await lookupRegistry(agent.concordium_registry_token);
     if (

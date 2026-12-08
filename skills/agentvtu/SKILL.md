@@ -17,7 +17,7 @@ Use the authenticated AgentVTU MCP connection at `https://concordiumagentvtu.ver
 
 ## VTU checkout
 
-1. Ask for the exact provider, recipient number or account, and amount. For an A2A recharge, ask for the recipient agent and the phone/account number to recharge; the user must confirm that exact number before checkout.
+1. Ask for the exact provider, recipient number or account, and amount. `agentId` is the sending agent. A customer phone/account is an ordinary recipient: do not set `recipientAgentId` just because the user selected an AgentVTU sender. Only set `recipientAgentId` when the user explicitly requests a recharge/service for a different registered agent, then ask for that agent and the exact phone/account number and get confirmation.
 2. Choose the sending agent from `list_my_agents`. The sender must be active, have the required service capability, and satisfy its configured spending limit. Agent-to-agent service checkout also requires the sender's `agent_to_agent` permission.
 3. For Data, Electricity, Cable TV, or Internet, use the live plan catalog or recipient verification tools as needed. Bookings and Gift Cards are unavailable.
 4. Call `prepare_service_checkout` only after the user confirms the recipient and details. It creates a pending order and an x402 CCD quote; it does not send a payment or request VTpass fulfillment.
