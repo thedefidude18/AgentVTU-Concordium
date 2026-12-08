@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { AccountAddress, ConcordiumGRPCWebClient } from "@concordium/web-sdk";
 import { lookupTestnetConcordiumBadge } from "../concordium-badge.js";
 import { HttpError } from "../_shared.js";
+import { ensureChatOwnedAgents } from "./chat-agent-catalog.js";
 import { getIdentityStore } from "./identity-store.js";
 import { SERVICE_CAPABILITY_MAP, SERVICE_PROVIDERS } from "./vtu-catalog.js";
 
@@ -29,7 +30,7 @@ export const CHAT_TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "get_agent_status",
-      description: "Get the status of an agent that belongs to the authenticated owner.",
+      description: "Get the status of an agent linked to the authenticated Concordium wallet. Use its exact listed name or id.",
       parameters: {
         type: "object",
         properties: { agentId: { type: "string", minLength: 1, maxLength: 80 } },
@@ -71,7 +72,7 @@ export const CHAT_TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "prepare_commerce_action",
-      description: "Prepare an airtime, bill, or gift-card checkout draft for the signed-in user's active agent. Use agentId only when the user explicitly names one of their agents; otherwise use the selected default active agent. This tool never creates an order, charges funds, or fulfills a purchase. Ask for the exact provider, recipient, and amount in Nigerian naira before preparing a draft.",
+      description: "Prepare an airtime, bill, or gift-card checkout draft for the signed-in user's selected agent. If the user names an agent, pass its exact listed name or id in agentId; otherwise use the selected agent. Only ACTIVE registered agents with the needed capability are eligible. This tool never creates an order, charges funds, or fulfills a purchase. Ask for the exact provider, recipient, and amount in Nigerian naira before preparing a draft.",
       parameters: {
         type: "object",
         properties: {
@@ -125,6 +126,14 @@ function exposeAgent(agent) {
   };
 }
 
+function findOwnedAgent(agents, reference) {
+  const query = typeof reference === "string" ? reference.trim().toLocaleLowerCase() : "";
+  if (!query) return null;
+  return agents.find((agent) => agent.id.toLocaleLowerCase() === query)
+    || agents.find((agent) => agent.name.trim().toLocaleLowerCase() === query)
+    || null;
+}
+
 export async function executeChatTool({
   name,
   arguments: rawArguments,
@@ -141,6 +150,9 @@ export async function executeChatTool({
     ? rawArguments
     : {};
   const user = await store.getUserByAccount(accountAddress);
+  const getOwnedAgents = async () => {
+    return ensureChatOwnedAgents(user, accountAddress, store);
+  };
 
   if (name === "get_identity_status") {
     return {
@@ -152,15 +164,16 @@ export async function executeChatTool({
   if (name === "list_my_agents") {
     if (!user) return { identityStatus: "UNVERIFIED", agents: [] };
     requireOwner(user, accountAddress);
-    const agents = await store.listAgentsByUser(user.id);
-    return { agents: agents.map(exposeAgent) };
+    const ownedAgents = await getOwnedAgents();
+    return { agents: ownedAgents.map(exposeAgent) };
   }
   if (name === "get_agent_status") {
     if (!user) throw new HttpError(403, "CHAT_OWNER_PROFILE_NOT_FOUND", "Complete Concordium ID onboarding to access your agents.");
     requireOwner(user, accountAddress);
-    const agent = await store.getAgentById(args.agentId);
-    if (!agent || agent.user_id !== user.id) {
-      throw new HttpError(404, "CHAT_AGENT_NOT_FOUND", "That agent does not belong to the signed-in owner.");
+    const ownedAgents = await getOwnedAgents();
+    const agent = findOwnedAgent(ownedAgents, args.agentId);
+    if (!agent) {
+      throw new HttpError(404, "CHAT_AGENT_NOT_FOUND", `That agent isn't linked to this wallet in AgentVTU. Available agents: ${ownedAgents.map((item) => `${item.name} (${item.verification_status})`).join(", ") || "none"}.`);
     }
     return { agent: exposeAgent(agent) };
   }
@@ -210,12 +223,13 @@ export async function executeChatTool({
       throw new HttpError(403, "CHAT_IDENTITY_REQUIRED", "Complete Concordium ID verification before preparing a protected commerce action.");
     }
     requireOwner(user, accountAddress);
+    const ownedAgents = await getOwnedAgents();
     const requestedAgentId = typeof args.agentId === "string" && args.agentId.trim()
       ? args.agentId.trim()
       : selectedAgentId;
-    const agent = await store.getAgentById(requestedAgentId);
-    if (!agent || agent.user_id !== user.id) {
-      throw new HttpError(404, "CHAT_AGENT_NOT_FOUND", "Choose an agent owned by the signed-in account.");
+    const agent = findOwnedAgent(ownedAgents, requestedAgentId);
+    if (!agent) {
+      throw new HttpError(404, "CHAT_AGENT_NOT_FOUND", `Choose an agent linked to this wallet in AgentVTU. Available agents: ${ownedAgents.map((item) => `${item.name} (${item.verification_status})`).join(", ") || "none"}.`);
     }
     if (agent.verification_status !== "ACTIVE" || !agent.concordium_registry_token) {
       throw new HttpError(403, "CHAT_AGENT_NOT_ACTIVE", "Only an active, registered agent can prepare a protected commerce action.");

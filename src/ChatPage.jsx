@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { AccountAddress, AccountTransactionType, CcdAmount } from "@concordium/web-sdk";
+import concordiumBadge from "../concordiumbadge.svg";
 import { detectConcordiumWallet } from "./concordium-wallet.js";
 import { REGISTRY_UPDATE } from "./registry-update.js";
+import { CNGN_LOGO, mobileNetworkLabel, MOBILE_NETWORK_BRANDS } from "./service-brands.js";
 import "./chat-page.css";
 
 const promptSuggestions = [
@@ -832,6 +834,34 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
               <ChatIcon name="back" size={19} />
             </button>
             <div className="agent-chat-toolbar-actions">
+              {agents.length > 1 && (
+                <label className="agent-chat-agent-picker" title="Choose the registered agent used for service actions">
+                  <ChatIcon name="shield" size={14} />
+                  <span className="agent-chat-sr-only">Agent for service actions</span>
+                  <select
+                    aria-label="Agent for service actions"
+                    value={selectedAgentId}
+                    onChange={(event) => setSelectedAgentId(event.target.value)}
+                    disabled={busy || historyBusy || widgetRefreshBusy}
+                  >
+                    {agents.map((agent) => {
+                      const eligible = agent.verificationStatus === "ACTIVE"
+                        && agent.hasBadge
+                        && agent.allowedCapabilities?.includes("airtime_recharge");
+                      const status = eligible
+                        ? "Airtime ready"
+                        : agent.verificationStatus === "ACTIVE" && agent.hasBadge
+                          ? "Airtime not enabled"
+                          : String(agent.verificationStatus || "Setup required").replaceAll("_", " ").toLocaleLowerCase();
+                      return (
+                        <option key={agent.id} value={agent.id} disabled={!eligible}>
+                          {agent.name} · {status}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              )}
               <button
                 type="button"
                 className="agent-chat-history-button"
@@ -960,14 +990,14 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                           return (
                             <article className="agent-chat-response-widget agent-chat-balance-widget" key={stateKey + index} aria-label="Live CCD balance">
                               <div className="agent-chat-response-widget-heading">
-                                <span className="agent-chat-response-widget-icon"><ChatIcon name="chart" size={16} /></span>
-                                <div><small>LIVE WALLET BALANCE</small><strong>Concordium CCD</strong></div>
+                                <span className="agent-chat-response-widget-icon"><img src={concordiumBadge} alt="" /></span>
+                                <div><small>LIVE WALLET BALANCE</small><strong>Concordium CCD · Testnet</strong></div>
                                 <button type="button" onClick={() => refreshResponseWidget(message.id, "balance")} disabled={widgetRefreshBusy || busy || historyBusy} aria-label="Refresh CCD balance">
                                   <ChatIcon name="refresh" size={15} />
                                   <span>{refreshState.busy ? "Refreshing…" : "Refresh"}</span>
                                 </button>
                               </div>
-                              <div className="agent-chat-balance-value"><strong>{balance}</strong><span>CCD</span></div>
+                              <div className="agent-chat-balance-value"><strong>{balance}</strong><span><img src={concordiumBadge} alt="" />CCD</span></div>
                               <time dateTime={widget.data?.checkedAt}>{`Updated ${formatWidgetDate(widget.data?.checkedAt)}`}</time>
                               {refreshState.error && <p className="agent-chat-response-widget-error" role="alert">{refreshState.error}</p>}
                             </article>
@@ -992,10 +1022,13 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                                   {orders.map((order, orderIndex) => (
                                     <div className="agent-chat-order-row" key={order.id || orderIndex}>
                                       <div className="agent-chat-order-main">
-                                        <strong>{[order.service, order.provider].filter(Boolean).join(" · ") || "Service order"}</strong>
+                                        <strong className="agent-chat-order-title">
+                                          {MOBILE_NETWORK_BRANDS[order.provider] && <img src={MOBILE_NETWORK_BRANDS[order.provider].logo} alt="" />}
+                                          {[order.service, mobileNetworkLabel(order.provider)].filter(Boolean).join(" · ") || "Service order"}
+                                        </strong>
                                         <time dateTime={order.createdAt}>{formatWidgetDate(order.createdAt)}</time>
                                       </div>
-                                      <strong className="agent-chat-order-amount">₦{new Intl.NumberFormat("en-NG").format(Number(order.amountNgn) || 0)}</strong>
+                                      <strong className="agent-chat-order-amount"><img src={CNGN_LOGO} alt="" />₦{new Intl.NumberFormat("en-NG").format(Number(order.amountNgn) || 0)}</strong>
                                       <div className="agent-chat-order-statuses">
                                         <span>Payment: {formatOrderStatus(order.paymentStatus)}</span>
                                         <span>Fulfillment: {formatOrderStatus(order.fulfillmentStatus)}</span>
@@ -1023,11 +1056,12 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                       )}
                       {message.actionDrafts?.map((actionDraft) => {
                         const state = draftState[actionDraft.id] || {};
+                        const networkBrand = MOBILE_NETWORK_BRANDS[actionDraft.provider];
                         if (actionDraft.kind === "ccd_transfer") {
                           return (
                             <article className="agent-chat-action-card" key={actionDraft.id} aria-label="CCD transfer review">
                               <div className="agent-chat-action-card-top">
-                                <span className="agent-chat-action-icon"><ChatIcon name="send" size={17} /></span>
+                                <span className="agent-chat-action-icon"><img src={concordiumBadge} alt="" /></span>
                                 <div>
                                   <span className="agent-chat-draft-label">CONCORDIUM TESTNET</span>
                                   <h3>Send CCD</h3>
@@ -1073,18 +1107,20 @@ export default function ChatPage({ wallet, providerRef, onNavigate, onBack, onOp
                         return (
                           <article className="agent-chat-action-card" key={actionDraft.id} aria-label="Checkout review">
                             <div className="agent-chat-action-card-top">
-                              <span className="agent-chat-action-icon"><ChatIcon name="phone" size={17} /></span>
+                              <span className="agent-chat-action-icon">
+                                {networkBrand ? <img src={networkBrand.logo} alt="" /> : <ChatIcon name="phone" size={17} />}
+                              </span>
                               <div>
                                 <span className="agent-chat-draft-label">SERVICE CHECKOUT</span>
-                                <h3>{actionDraft.provider} {actionDraft.serviceId}</h3>
+                                <h3>{mobileNetworkLabel(actionDraft.provider)} {actionDraft.serviceId}</h3>
                               </div>
                               <span className="agent-chat-review-state">Review</span>
                             </div>
                             <dl className="agent-chat-action-details">
                               <div><dt>Recipient</dt><dd>{actionDraft.recipient}</dd></div>
-                              <div><dt>Amount</dt><dd>₦{new Intl.NumberFormat("en-NG").format(actionDraft.amountNgn)}</dd></div>
+                              <div><dt>NGN quote</dt><dd><span className="agent-chat-currency-amount"><img src={CNGN_LOGO} alt="" />₦{new Intl.NumberFormat("en-NG").format(actionDraft.amountNgn)}</span></dd></div>
                               <div><dt>Agent</dt><dd>{actionDraft.agentName}</dd></div>
-                              {state.quote && <div><dt>Quoted payment</dt><dd>{formatCcd(state.quote.amountMicroCcd)} CCD</dd></div>}
+                              {state.quote && <div><dt>Quoted payment</dt><dd><span className="agent-chat-currency-amount"><img src={concordiumBadge} alt="" />{formatCcd(state.quote.amountMicroCcd)} CCD</span></dd></div>}
                               {state.quote && <div><dt>Pay to</dt><dd title={state.quote.payTo}><code>{shortAddress(state.quote.payTo)}</code></dd></div>}
                             </dl>
                             {state.step && <p className="agent-chat-action-progress" role="status">{state.step}</p>}

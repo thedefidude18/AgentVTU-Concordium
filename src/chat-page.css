@@ -100,6 +100,42 @@
   margin-left: auto;
 }
 
+.agent-chat-agent-picker {
+  display: inline-flex;
+  min-width: 0;
+  min-height: 34px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border-radius: 9px;
+  background: #e2e8ff;
+  color: #3b4bb1;
+}
+
+.agent-chat-agent-picker > svg {
+  flex: 0 0 auto;
+}
+
+.agent-chat-agent-picker select {
+  width: min(195px, 20vw);
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #35449a;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 630;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.agent-chat-agent-picker select:disabled {
+  cursor: progress;
+}
+
 .agent-chat-history-button {
   display: none;
   min-height: 34px;
@@ -696,6 +732,13 @@
   color: #3f50c2;
 }
 
+.agent-chat-action-icon img {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
 .agent-chat-action-card-top > div {
   min-width: 0;
   flex: 1 1 auto;
@@ -913,6 +956,12 @@
   color: #3448bd;
 }
 
+.agent-chat-response-widget-icon img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
 .agent-chat-response-widget-icon.orders {
   background: #ded2f4;
   color: #623f99;
@@ -988,6 +1037,23 @@
   font-weight: 630;
 }
 
+.agent-chat-balance-value span,
+.agent-chat-currency-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.agent-chat-balance-value span img,
+.agent-chat-currency-amount img,
+.agent-chat-order-amount img {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
 .agent-chat-response-widget > time,
 .agent-chat-order-main time {
   color: #616a85;
@@ -1029,7 +1095,23 @@
   white-space: nowrap;
 }
 
+.agent-chat-order-main > .agent-chat-order-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.agent-chat-order-title img {
+  width: 35px;
+  height: 19px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
 .agent-chat-order-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   color: #293153;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
@@ -1488,6 +1570,17 @@
   .agent-chat-toolbar-actions {
     flex: 0 0 auto;
     gap: 3px;
+  }
+
+  .agent-chat-agent-picker {
+    min-height: 33px;
+    gap: 4px;
+    padding: 0 6px;
+  }
+
+  .agent-chat-agent-picker select {
+    width: 104px;
+    font-size: 9px;
   }
 
   .agent-chat-new span,

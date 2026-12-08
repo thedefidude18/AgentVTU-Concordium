@@ -23,11 +23,12 @@ export function createAgentVerificationMiddleware({
     capability,
     amountNgn = 0,
   }) {
+    let auditUserId = authenticatedUserId;
     const block = async (code, message, status = 403, details = {}) => {
-      if (authenticatedUserId) {
+      if (auditUserId) {
         await store.recordEvent({
           agentId: agentId || null,
-          userId: authenticatedUserId,
+          userId: auditUserId,
           eventType: "OPERATION_BLOCKED",
           verificationResult: { code, capability, amountNgn, ...details },
         });
@@ -39,9 +40,23 @@ export function createAgentVerificationMiddleware({
       await block("AUTH_AND_AGENT_REQUIRED", "Authenticated owner and agentId are required.", 401);
     }
 
-    const user = await store.getUserById(authenticatedUserId);
-    if (!user || user.concordium_identity_status !== IDENTITY_STATES.VERIFIED || !user.concordium_account) {
-      await block("HUMAN_OWNER_NOT_VERIFIED", "Human owner must complete Concordium ID verification first.");
+    const user = authenticatedOwnerAccount
+      ? await store.getUserByAccount(authenticatedOwnerAccount)
+      : await store.getUserById(authenticatedUserId);
+    if (user) auditUserId = user.id;
+    if (!user) {
+      await block("HUMAN_OWNER_PROFILE_NOT_FOUND", "No AgentVTU identity profile is linked to this Concordium wallet. Verify this wallet in Profile, then try again.");
+    }
+    if (user.concordium_identity_status !== IDENTITY_STATES.VERIFIED) {
+      await block(
+        "HUMAN_OWNER_NOT_VERIFIED",
+        `The identity profile linked to this wallet is marked ${user.concordium_identity_status || "UNVERIFIED"}. Refresh Profile and complete Concordium ID verification before continuing.`,
+        403,
+        { identityStatus: user.concordium_identity_status || "UNVERIFIED" },
+      );
+    }
+    if (!user.concordium_account) {
+      await block("HUMAN_OWNER_ACCOUNT_NOT_LINKED", "The verified identity profile is not linked to a Concordium wallet. Reconnect your wallet in Profile.");
     }
 
     const agent = await store.getAgentById(agentId);

@@ -5,6 +5,7 @@ import AgentsLeaderboard from "./AgentsLeaderboard.jsx";
 import ConcordiumAgentBadge from "./ConcordiumAgentBadge.jsx";
 import ConcordiumIdentityOnboarding from "./ConcordiumIdentityOnboarding.jsx";
 import { detectConcordiumWallet } from "./concordium-wallet.js";
+import { CNGN_LOGO, MOBILE_NETWORK_BRANDS } from "./service-brands.js";
 
 const ChatPage = lazy(() => import("./ChatPage.jsx"));
 
@@ -140,6 +141,15 @@ function Icon({ name, size = 18 }) {
   );
 }
 
+function NgnAmount({ amount, className = "" }) {
+  return (
+    <span className={`product-ngn-amount ${className}`.trim()} title="NGN amount">
+      <img src={CNGN_LOGO} alt="" />
+      <span>₦{formatNaira(amount)}</span>
+    </span>
+  );
+}
+
 function PageHeading({ eyebrow, title, description, action }) {
   return (
     <header className="product-page-heading">
@@ -228,7 +238,7 @@ function Dashboard({ wallet, onConnect, navigate, openService }) {
       <section className="bento-wallet-strip" aria-label="Account summary">
         <div>
           <small>Concordium Wallet Balance</small>
-          <strong>{formattedBalance}</strong>
+          <strong className="product-wallet-balance"><img src={concordiumBadge} alt="Concordium Testnet" />{formattedBalance}</strong>
         </div>
         <div className="bento-wallet-strip-actions">
           {!wallet.account ? (
@@ -284,7 +294,7 @@ function Dashboard({ wallet, onConnect, navigate, openService }) {
                       )}
                     </div>
                   </div>
-                  <strong>₦{formatNaira(order.amount_ngn)}</strong>
+                  <NgnAmount amount={order.amount_ngn} />
                 </div>
               ))}
             </div>
@@ -345,27 +355,39 @@ function RechargeConsole({
   const [receipt, setReceipt] = useState(null);
   const [error, setError] = useState("");
 
-  const userId = (() => {
+  const [userId, setUserId] = useState(() => {
     try {
       return window.localStorage.getItem("agentvtu.userId") || "";
     } catch {
       return "";
     }
-  })();
+  });
 
   useEffect(() => {
-    if (!userId) return;
-    fetch(`/api/agents?userId=${encodeURIComponent(userId)}`, { cache: "no-store" })
+    if (!userId && !wallet.account) return;
+    const query = new URLSearchParams();
+    if (userId) query.set("userId", userId);
+    if (wallet.account) query.set("ownerAccount", wallet.account);
+    let active = true;
+    fetch(`/api/agents?${query.toString()}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : { agents: [] }))
       .then((d) => {
+        if (!active) return;
         const list = Array.isArray(d.agents) ? d.agents : [];
         setAgents(list);
+        if (d.userId && d.userId !== userId) {
+          setUserId(d.userId);
+          try {
+            window.localStorage.setItem("agentvtu.userId", d.userId);
+          } catch {}
+        }
         const preferred = list.find((a) => a.id === preferredAgentId && a.verification_status === "ACTIVE");
         const firstActive = list.find((a) => a.verification_status === "ACTIVE");
-        if (preferred || firstActive) setSelectedAgentId((preferred || firstActive).id);
+        setSelectedAgentId((preferred || firstActive)?.id || "");
       })
       .catch(() => {});
-  }, [userId, preferredAgentId]);
+    return () => { active = false; };
+  }, [userId, wallet.account, preferredAgentId]);
 
   const activeAgents = agents.filter((a) => a.verification_status === "ACTIVE");
   const estimatedCcd = charge > 0 ? (charge / 100).toFixed(2) : "0.00";
@@ -502,12 +524,36 @@ function RechargeConsole({
             <div><h2>{service.label}</h2><p>{service.description}</p></div>
           </div>
 
-          <label className="product-field">
-            <span>{service.providerLabel}</span>
-            <select value={provider} onChange={(event) => setProvider(event.target.value)}>
-              {service.providers.map((option) => <option key={option} value={option}>{option}</option>)}
-            </select>
-          </label>
+          {serviceId === "airtime" || serviceId === "data" ? (
+            <div className="product-field product-network-field">
+              <span>{service.providerLabel}</span>
+              <div className="product-network-choices" role="group" aria-label={service.providerLabel}>
+                {service.providers.map((option) => {
+                  const brand = MOBILE_NETWORK_BRANDS[option];
+                  return (
+                    <button
+                      type="button"
+                      key={option}
+                      className={provider === option ? "selected" : ""}
+                      aria-pressed={provider === option}
+                      aria-label={brand ? `${brand.name}${brand.detail ? `, ${brand.detail}` : ""}` : option}
+                      onClick={() => setProvider(option)}
+                    >
+                      {brand ? <img src={brand.logo} alt="" /> : <span>{option}</span>}
+                      <small>{brand?.name || option}</small>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <label className="product-field">
+              <span>{service.providerLabel}</span>
+              <select value={provider} onChange={(event) => setProvider(event.target.value)}>
+                {service.providers.map((option) => <option key={option} value={option}>{option}</option>)}
+              </select>
+            </label>
+          )}
 
           <label className="product-field">
             <span>{service.recipientLabel}</span>
@@ -527,8 +573,8 @@ function RechargeConsole({
             <div className={service.plans ? "product-plan-grid" : "product-amount-grid"}>
               {(service.plans || service.amounts.map((value) => ({ label: `₦${formatNaira(value)}`, price: value }))).map((option) => (
                 <button type="button" key={option.price} className={Number(amount) === option.price ? "selected" : ""} aria-pressed={Number(amount) === option.price} onClick={() => setAmount(option.price)}>
-                  <strong>{option.label}</strong>
-                  {service.plans && <small>₦{formatNaira(option.price)}</small>}
+                  {service.plans ? <strong>{option.label}</strong> : <NgnAmount amount={option.price} />}
+                  {service.plans && <NgnAmount amount={option.price} />}
                 </button>
               ))}
             </div>
@@ -536,7 +582,7 @@ function RechargeConsole({
 
           <label className="product-field product-custom-amount">
             <span>Or enter a custom amount</span>
-            <div><span>₦</span><input type="number" min="50" max="50000" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Enter amount" /></div>
+            <div><span className="product-currency-prefix"><img src={CNGN_LOGO} alt="" />₦</span><input type="number" min="50" max="50000" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="Enter amount" /></div>
           </label>
 
           <div className="product-field">
@@ -588,7 +634,12 @@ function RechargeConsole({
               onClick={payWithX402}
               disabled={busy || charge <= 0 || !selectedAgentId}
             >
-              {busy ? "Processing x402 payment…" : charge > 0 ? `Pay ${estimatedCcd} CCD (₦${formatNaira(charge)}) via x402` : "Enter an amount"}
+              {busy ? "Processing x402 payment…" : charge > 0 ? (
+                <span className="product-checkout-currencies">
+                  <span><img src={concordiumBadge} alt="Concordium Testnet" />Pay {estimatedCcd} CCD</span>
+                  <small><img src={CNGN_LOGO} alt="" />₦{formatNaira(charge)} NGN quote</small>
+                </span>
+              ) : "Enter an amount"}
               <Icon name="arrow" size={16} />
             </button>
           )}
@@ -600,15 +651,18 @@ function RechargeConsole({
             <span className="product-eyebrow">ORDER SUMMARY</span>
             <h3>Review your selection</h3>
             <div><span>Service</span><strong>{service.label}</strong></div>
-            <div><span>Provider</span><strong>{provider}</strong></div>
+            <div><span>Provider</span><strong className="product-order-provider">
+              {MOBILE_NETWORK_BRANDS[provider] && <img src={MOBILE_NETWORK_BRANDS[provider].logo} alt="" />}
+              {MOBILE_NETWORK_BRANDS[provider]?.detail ? `${MOBILE_NETWORK_BRANDS[provider].name} · ${MOBILE_NETWORK_BRANDS[provider].detail}` : MOBILE_NETWORK_BRANDS[provider]?.name || provider}
+            </strong></div>
             <div><span>Recipient</span><strong>{recipient || "Not entered"}</strong></div>
-            <div className="total"><span>Amount</span><strong>₦{formatNaira(charge)}</strong></div>
+            <div className="total"><span>NGN quote</span><NgnAmount amount={charge} /></div>
           </article>
           <article className="product-panel product-security-note">
             <span className="product-security-icon"><Icon name="shield" size={17} /></span>
             <strong>Concordium testnet mode</strong>
             <p>This recharge form is a preview. It does not collect payment details or submit transactions.</p>
-            <span className="product-network-caption"><i /> Concordium testnet</span>
+            <span className="product-network-caption"><img src={concordiumBadge} alt="" /> Concordium Testnet</span>
           </article>
         </aside>
       </div>
@@ -729,7 +783,7 @@ function Profile({ wallet, onConnect, onNavigate }) {
           </div>
           <div className="bento-wallet-detail">
             <span>Network</span>
-            <strong>Concordium Testnet</strong>
+            <strong className="product-network-label"><img src={concordiumBadge} alt="" />Concordium Testnet</strong>
           </div>
           <div className="bento-wallet-detail">
             <span>Account address</span>

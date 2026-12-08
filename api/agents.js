@@ -1,21 +1,7 @@
 import { HttpError, json, queryValue, readJsonBody, sendHttpError } from "./_shared.js";
 import { createIdentityService } from "./_lib/concordium-identity-service.js";
+import { CANONICAL_PLATFORM_AGENT, ensureChatOwnedAgents } from "./_lib/chat-agent-catalog.js";
 import { getIdentityStore } from "./_lib/identity-store.js";
-
-const CANONICAL_PLATFORM_AGENT = Object.freeze({
-  id: "agent_1956_canonical",
-  user_id: "platform_concordium",
-  name: "AgentVTU #1956",
-  purpose: "platform-verifier",
-  concordium_registry_token: "JyP9WyvuUqADHx4rPBHnd",
-  agent_card_url: "https://concordiumagentvtu.vercel.app/.well-known/agent-card.json",
-  verification_status: "ACTIVE",
-  registry_status: "Active",
-  owner_verified: true,
-  concordium_account: "4TB1nn7E2xQ5TiuyXYsFKdTpXjHhWsxhphjW5YR2Lzt77AARZS",
-  authorized_ops: 12,
-  created_at: "2026-12-01T00:00:00.000Z",
-});
 
 function sortLeaderboard(agents) {
   const rankScore = (status) => (status === "ACTIVE" ? 3 : status === "REGISTRY_PENDING" ? 2 : status === "REGISTRATION_PENDING" ? 1 : 0);
@@ -41,9 +27,14 @@ export default async function handler(req, res) {
         return json(res, 200, { agents: sortLeaderboard(combined) });
       }
       const userId = queryValue(req, "userId");
-      if (!userId) throw new HttpError(400, "USER_ID_REQUIRED", "A userId query parameter is required.");
-      const agents = await store.listAgentsByUser(userId);
-      return json(res, 200, { agents });
+      const ownerAccount = queryValue(req, "ownerAccount");
+      if (!ownerAccount && !userId) throw new HttpError(400, "USER_ID_REQUIRED", "A userId or ownerAccount query parameter is required.");
+      const user = ownerAccount
+        ? await store.getUserByAccount(ownerAccount)
+        : await store.getUserById(userId);
+      if (!user) return json(res, 200, { userId: null, agents: [] });
+      const agents = await ensureChatOwnedAgents(user, ownerAccount || user.concordium_account, store);
+      return json(res, 200, { userId: user.id, agents });
     }
 
     if (req.method === "POST") {

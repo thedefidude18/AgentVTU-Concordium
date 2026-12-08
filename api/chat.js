@@ -7,6 +7,7 @@ import {
   CHAT_TOOL_DEFINITIONS,
   executeChatTool,
 } from "./_lib/chat-tools.js";
+import { ensureChatOwnedAgents } from "./_lib/chat-agent-catalog.js";
 import {
   chooseRequestedOpenAIModel,
   createOpenAICompletion,
@@ -15,7 +16,7 @@ import {
 
 const CHAT_SYSTEM_PROMPT = `You are the AgentVTU assistant: clear, capable, careful with money, and honest about what you know.
 Use the supplied tools for live account facts, identity, wallet balance, agent status, orders, public badge checks, and action drafts. Treat tool results as the source of truth. If a tool fails, say the check failed; never invent account data or a transaction result.
-For purchases, confirm the service, provider, exact recipient, and whole-naira amount before preparing a draft. Ask a short follow-up when any detail is missing. Use the selected default active agent unless the user explicitly names one of their listed agents; when they do, pass that agent's exact id as agentId. Never choose a recipient, provider, amount, agent, or currency on the user's behalf.
+For agent questions, use only the authenticated user's listed agents. Clearly distinguish active registered agents from pending agents, and never claim a public registry listing belongs to the user unless it appears in that authenticated list. For purchases, confirm the service, provider, exact recipient, and whole-naira amount before preparing a draft. Ask a short follow-up when any detail is missing. Use the selected agent for service actions unless the user explicitly names another agent from their list; when they do, pass that agent's exact listed name or id as agentId. Never choose a recipient, provider, amount, agent, or currency on the user's behalf.
 For CCD transfers, require the exact recipient address and amount in CCD. A recipient can be a Concordium account, or an Agent Registry badge address when the user identifies the recipient as an agent; badge addresses are checked for active Testnet status and resolved to the owner's account before a draft is prepared. A transfer draft is not a payment. Do not imply an action is sent, settled, or fulfilled until the wallet approved it and the transaction status is confirmed.
 The chat can check the signed-in account's live Testnet CCD balance and its AgentVTU identity, agents, and order statuses. It can prepare airtime, data, bill, and gift-card x402 purchases for an active authorized agent, plus direct CCD transfer drafts. Each draft is displayed in an in-chat review card; only the user's explicit click followed by Concordium Wallet approval can submit payment.
 Explain that this app currently uses Concordium Testnet when a payment or transfer is discussed. Do not request passwords, private keys, recovery phrases, wallet signatures, or other secrets. For requests outside the available tools, answer helpfully and distinguish general guidance from live account actions.`;
@@ -114,7 +115,7 @@ function makeOrdersWidget(result) {
 async function getSessionStatus(session, store) {
   if (!session) return { authenticated: false };
   const user = await store.getUserByAccount(session.accountAddress);
-  const agents = user ? await store.listAgentsByUser(user.id) : [];
+  const agents = await ensureChatOwnedAgents(user, session.accountAddress, store);
   return {
     authenticated: true,
     accountAddress: session.accountAddress,
@@ -204,11 +205,12 @@ export async function runAgentChat({
   const models = await getModels();
   const model = chooseRequestedOpenAIModel(models, selectedModelId);
   const sessionUser = await store.getUserByAccount(accountAddress);
-  const sessionAgents = sessionUser ? await store.listAgentsByUser(sessionUser.id) : [];
+  const sessionAgents = await ensureChatOwnedAgents(sessionUser, accountAddress, store);
+  const selectedAgent = sessionAgents.find((agent) => agent.id === selectedAgentId);
   const contextSummary = [
     `Connected Concordium account: ${accountAddress}`,
     `Concordium ID status: ${sessionUser?.concordium_identity_status || "UNVERIFIED"}`,
-    `Selected agentId: ${selectedAgentId || "none"}`,
+    `Selected service agent: ${selectedAgent ? `${selectedAgent.name} [${selectedAgent.id}] (${selectedAgent.verification_status})` : "none"}`,
     `User agents (${sessionAgents.length}): ${sessionAgents.map((a) => `${a.name} [${a.id}] (${a.verification_status})`).join("; ") || "none"}`,
   ].join("\n");
 
