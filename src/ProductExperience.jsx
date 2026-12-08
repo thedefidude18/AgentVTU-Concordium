@@ -511,6 +511,9 @@ function RechargeConsole({
 
   return (
     <>
+      <p className="product-service-availability" role="note">
+        <strong>Only Airtime is connected to VTpass Sandbox.</strong> Coming soon / unavailable: Data, Electricity, Cable TV, Internet, Bookings, and Gift Cards.
+      </p>
       <div className="product-service-tabs" role="group" aria-label="Select service">
         {Object.entries(serviceOptions).map(([id, item]) => (
           <button type="button" aria-pressed={serviceId === id} className={(serviceId === id ? "active " : "") + (!connectedServiceIds.has(id) ? "unavailable" : "")} key={id} title={connectedServiceIds.has(id) ? `${item.label} checkout is connected to VTpass Sandbox` : `${item.label} checkout is not integrated yet`} onClick={() => { setServiceId(id); setProvider(serviceOptions[id].providers?.[0] || ""); setAmount(serviceOptions[id].plans?.[0]?.price ?? serviceOptions[id].amounts?.[0] ?? 0); setRecipient(""); }}>
