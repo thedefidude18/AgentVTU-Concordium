@@ -10,8 +10,6 @@ import concordiumBadgeHandler from "./api/concordium-badge.js";
 import identityHandler from "./api/identity.js";
 import sponsorHandler from "./api/sponsor.js";
 import vtuPurchaseHandler from "./api/vtu-purchase.js";
-import vtpassCatalogHandler from "./api/vtpass-catalog.js";
-import vtpassCustomerHandler from "./api/vtpass-customer.js";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
@@ -42,12 +40,6 @@ export default defineConfig(({ mode }) => {
         });
         server.middlewares.use("/api/vtu-purchase", (req, res, next) => {
           vtuPurchaseHandler(req, res).catch(next);
-        });
-        server.middlewares.use("/api/vtpass-catalog", (req, res, next) => {
-          vtpassCatalogHandler(req, res).catch(next);
-        });
-        server.middlewares.use("/api/vtpass-customer", (req, res, next) => {
-          vtpassCustomerHandler(req, res).catch(next);
         });
         server.middlewares.use("/api/sponsor", (req, res, next) => {
           sponsorHandler(req, res).catch(next);

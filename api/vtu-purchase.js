@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { HttpError, json, queryValue, readJsonBody, sendHttpError } from "./_shared.js";
 import { createAgentVerificationMiddleware } from "./_lib/agent-verification-middleware.js";
 import { getIdentityStore } from "./_lib/identity-store.js";
-import { fulfillWithVtpass, prepareVtpassCheckout } from "./_lib/vtpass-client.js";
+import { fulfillWithVtpass, getVtpassVariations, prepareVtpassCheckout, verifyVtpassCustomer } from "./_lib/vtpass-client.js";
 import {
   buildPaymentRequiredChallenge,
   buildPaymentResponseHeader,
@@ -231,6 +231,12 @@ export default async function handler(req, res) {
   const service = createVtuPurchaseService();
   try {
     if (req.method === "GET") {
+      if (queryValue(req, "action") === "catalog") {
+        const serviceId = queryValue(req, "serviceId");
+        const provider = queryValue(req, "provider");
+        const catalog = await getVtpassVariations({ serviceId, provider });
+        return json(res, 200, { serviceId, provider, ...catalog });
+      }
       const userId = queryValue(req, "userId");
       const orders = await service.listOrders(userId);
       return json(res, 200, { orders });
@@ -238,6 +244,39 @@ export default async function handler(req, res) {
 
     if (req.method === "POST") {
       const body = await readJsonBody(req);
+      if (body.action === "verifyCustomer") {
+        const capability = SERVICE_CAPABILITY_MAP[body.serviceId];
+        if (!capability || !SERVICE_PROVIDERS[body.serviceId]?.includes(body.provider)) {
+          throw new HttpError(400, "SERVICE_NOT_CONNECTED", "This service/provider has no AgentVTU fulfillment integration.");
+        }
+        const supportsVerification = body.serviceId === "electricity"
+          || body.serviceId === "cable"
+          || (body.serviceId === "internet" && body.provider === "Smile");
+        if (!supportsVerification) {
+          throw new HttpError(400, "CUSTOMER_VERIFICATION_UNAVAILABLE", "This product does not use a VTpass customer verification step.");
+        }
+        await enforceAgentVerification({
+          authenticatedUserId: body.userId,
+          authenticatedOwnerAccount: body.ownerAccount,
+          agentId: body.agentId,
+          capability,
+          amountNgn: Number(body.amountNgn || 50),
+        });
+        const result = await verifyVtpassCustomer({
+          serviceId: body.serviceId,
+          provider: body.provider,
+          recipient: String(body.recipient || "").trim(),
+          meterType: body.meterType,
+        });
+        return json(res, 200, {
+          customerName: result.customerName,
+          address: result.address,
+          meterType: result.meterType,
+          minPurchaseAmount: result.minPurchaseAmount,
+          canVend: result.canVend,
+          accounts: result.accounts,
+        });
+      }
       const paymentSignatureHeader = req.headers["payment-signature"] || req.headers["x-payment"] || null;
       const result = await service.processPurchase({
         userId: body.userId,

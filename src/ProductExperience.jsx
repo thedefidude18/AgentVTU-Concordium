@@ -429,7 +429,7 @@ function RechargeConsole({
     setCatalogError("");
     setVariationList([]);
     setVariationCode("");
-    fetch(`/api/vtpass-catalog?serviceId=${encodeURIComponent(serviceId)}&provider=${encodeURIComponent(provider)}`, { cache: "no-store" })
+    fetch(`/api/vtu-purchase?action=catalog&serviceId=${encodeURIComponent(serviceId)}&provider=${encodeURIComponent(provider)}`, { cache: "no-store" })
       .then(async (response) => {
         const payload = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(payload.error || "VTpass plan options could not be loaded.");
@@ -461,10 +461,11 @@ function RechargeConsole({
     setVerification(null);
     setAccountId("");
     try {
-      const response = await fetch("/api/vtpass-customer", {
+      const response = await fetch("/api/vtu-purchase", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          action: "verifyCustomer",
           userId,
           ownerAccount: wallet.account,
           agentId: selectedAgentId,
